@@ -805,8 +805,9 @@ function renderWeeklyWorkload() {
         const isOverloaded = overloadInfo ? overloadInfo.isOverloaded : (plannedHours > availHours);
         const overloadHours = isOverloaded ? (overloadInfo ? overloadInfo.overloadHours : roundTo1(plannedHours - availHours)) : 0;
 
-        const maxScale = Math.max(availHours, plannedHours, 10);
-        const percentFill = Math.min(100, Math.round((plannedHours / maxScale) * 100));
+        const percentFill = availHours > 0
+            ? Math.min(100, Math.round((plannedHours / availHours) * 100))
+            : (plannedHours > 0 ? 100 : 0);
 
         return `
             <div class="col-md-6 col-lg-4">

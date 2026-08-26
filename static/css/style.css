@@ -1212,141 +1212,398 @@ body {
 }
 
 /* ============================================================
-   RESPONSIVE TWEAKS
+   RESPONSIVE & MOBILE DESIGN SYSTEM
    ============================================================ */
-@media (max-width: 1199px) {
-    .navbar-minimal .container-fluid {
-        padding-left: 1rem;
-        padding-right: 1rem;
+
+/* Navbar Toggler: Hidden by default on Laptop & Desktop (>= 992px) */
+.navbar-toggler {
+    display: none !important;
+}
+
+/* Medium Laptops & Desktops (992px to 1240px) */
+@media (min-width: 992px) and (max-width: 1240px) {
+    .brand-title-text {
+        font-size: 1.18rem !important;
+    }
+    .nav-minimal-pills .nav-link {
+        font-size: 0.78rem !important;
+        padding: 0.45rem 0.65rem !important;
+    }
+    .navbar-minimal .btn-primary-glow {
+        padding: 0.4rem 0.85rem !important;
+        font-size: 0.8rem !important;
     }
 }
 
-@media (max-width: 991px) {
+/* Horizontal scrollable task filters */
+#taskFilterGroup {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+    max-width: 100%;
+    gap: 4px;
+}
+
+#taskFilterGroup::-webkit-scrollbar {
+    height: 4px;
+}
+
+#taskFilterGroup .btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 0.78rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: 20px !important;
+}
+
+/* Mobile & Tablet Screens (< 992px) */
+@media (max-width: 991.98px) {
+    .navbar-minimal .container-fluid {
+        padding-left: 0.85rem;
+        padding-right: 0.85rem;
+    }
+
+    /* Navbar Toggler: Shown ONLY on screens < 992px */
+    .navbar-toggler {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        border: 1px solid rgba(255, 255, 255, 0.22) !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        border-radius: 10px !important;
+        padding: 0 !important;
+        color: #ffffff !important;
+        cursor: pointer;
+        transition: all 0.2s ease !important;
+    }
+
+    .navbar-toggler:hover,
+    .navbar-toggler:focus,
+    .navbar-toggler:active {
+        background: rgba(99, 102, 241, 0.28) !important;
+        border-color: rgba(129, 140, 248, 0.7) !important;
+        box-shadow: 0 0 14px rgba(99, 102, 241, 0.4) !important;
+        outline: none !important;
+    }
+
+    .navbar-toggler-icon {
+        background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%28255, 255, 255, 0.95%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2.6' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e") !important;
+        width: 1.35em !important;
+        height: 1.35em !important;
+    }
+
+    /* Compact Floating Popup Card (Right-Aligned, Low Screen Footprint) */
+    .navbar-collapse {
+        position: absolute !important;
+        top: calc(100% + 8px) !important;
+        right: 0.85rem !important;
+        width: 320px !important;
+        max-width: calc(100vw - 1.7rem) !important;
+        background: rgba(15, 23, 42, 0.98) !important;
+        backdrop-filter: blur(28px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.15) !important;
+        border-radius: 16px !important;
+        padding: 0.75rem !important;
+        margin-top: 0 !important;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), 0 0 24px rgba(99, 102, 241, 0.25) !important;
+        z-index: 1100 !important;
+        animation: navDropdownFadeSlide 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    [data-theme="light"] .navbar-collapse {
+        background: rgba(24, 28, 47, 0.98) !important;
+    }
+
+    /* 2-Column Compact Grid of Nav Chips */
+    .navbar-collapse .navbar-nav {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 5px !important;
+        margin-bottom: 0.55rem !important;
+    }
+
+    .navbar-collapse .nav-link {
+        display: flex;
+        align-items: center;
+        font-size: 0.8rem !important;
+        font-weight: 600 !important;
+        padding: 0.45rem 0.65rem !important;
+        border-radius: 10px !important;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        color: #e2e8f0 !important;
+        min-height: 36px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .navbar-collapse .nav-link i {
+        font-size: 0.85rem;
+        margin-right: 0.4rem !important;
+    }
+
+    .navbar-collapse .nav-link:hover,
+    .navbar-collapse .nav-link:focus {
+        background: rgba(255, 255, 255, 0.12) !important;
+        color: #ffffff !important;
+        border-color: rgba(255, 255, 255, 0.2) !important;
+    }
+
+    .navbar-collapse .nav-link.active {
+        background: var(--gradient-1) !important;
+        color: #ffffff !important;
+        border-color: transparent !important;
+        box-shadow: var(--shadow-glow);
+    }
+
+    .navbar-collapse .d-flex.align-items-center {
+        padding-top: 0.55rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        display: flex !important;
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.35rem;
+    }
+
+    .navbar-collapse .d-flex.align-items-center .btn-secondary-dark {
+        width: 32px;
+        height: 32px;
+        padding: 0 !important;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.82rem;
+    }
+
+    .navbar-collapse .d-flex.align-items-center .btn-primary-glow {
+        flex: 1;
+        text-align: center;
+        padding: 0.4rem 0.8rem !important;
+        font-size: 0.8rem !important;
+        border-radius: 9px;
+    }
+}
+
+@keyframes navDropdownFadeSlide {
+    from {
+        opacity: 0;
+        transform: translateY(-8px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* Tablet & Mobile Screens (< 992px) */
+@media (max-width: 991.98px) {
+    .brand-title-text {
+        font-size: 1.15rem;
+    }
+
+    /* Timetable Matrix Grid Horizontal Touch Scrolling */
+    .table-responsive {
+        -webkit-overflow-scrolling: touch;
+        overflow-x: auto;
+        border-radius: var(--radius-md);
+    }
+
+    .matrix-table {
+        min-width: 860px; /* Guarantees each hourly column has comfortable readable space */
+    }
+
+    .matrix-header-col,
+    .matrix-day-cell {
+        position: sticky !important;
+        left: 0 !important;
+        z-index: 15 !important;
+        background: #ffffff !important;
+        box-shadow: 4px 0 10px rgba(0, 0, 0, 0.08) !important;
+        min-width: 75px;
+    }
+
+    .matrix-table thead tr th.matrix-header-col {
+        background: #1e1b4b !important;
+        color: #ffffff !important;
+        z-index: 20 !important;
+    }
+
+    [data-theme="dark"] .matrix-day-cell {
+        background: #0f172a !important;
+        box-shadow: 4px 0 12px rgba(0, 0, 0, 0.3) !important;
+    }
+
+    [data-theme="dark"] .matrix-table thead tr th.matrix-header-col {
+        background: #090d16 !important;
+    }
+
+    .matrix-table thead tr th {
+        font-size: 0.72rem;
+        padding: 0.65rem 0.3rem;
+    }
+
+    .matrix-table tbody td {
+        height: 82px;
+        padding: 0.25rem;
+    }
+
+    .matrix-cell-card {
+        height: 74px;
+        padding: 0.35rem 0.3rem;
+        border-radius: 9px;
+    }
+
+    .cell-title-text {
+        font-size: 0.68rem;
+    }
+
+    .cell-time-label {
+        font-size: 0.6rem;
+    }
+}
+
+/* Smartphone Screens (< 768px) */
+@media (max-width: 767.98px) {
+    body {
+        font-size: 0.92rem;
+    }
+
+    .container-fluid {
+        padding-left: 0.85rem !important;
+        padding-right: 0.85rem !important;
+    }
+
+    .hero-welcome-card {
+        padding: 1.15rem;
+    }
+
+    .hero-title {
+        font-size: 1.25rem;
+    }
+
+    .hero-subtitle {
+        font-size: 0.88rem;
+    }
+
+    /* 2x2 Metric Cards */
+    .stat-card-modern .card-body {
+        padding: 0.85rem 1rem !important;
+    }
+
+    .stat-number {
+        font-size: 1.45rem !important;
+    }
+
+    .stat-label {
+        font-size: 0.72rem !important;
+    }
+
+    .stat-icon-wrapper {
+        width: 38px !important;
+        height: 38px !important;
+        font-size: 1rem !important;
+    }
+
+    /* Mobile Modals System */
+    .modal-dialog {
+        margin: 0.5rem !important;
+        max-width: calc(100vw - 1rem) !important;
+    }
+
+    .modal-content {
+        border-radius: 18px !important;
+        max-height: calc(100vh - 1rem);
+        display: flex;
+        flex-direction: column;
+    }
+
+    .modal-header {
+        padding: 0.75rem 1rem !important;
+    }
+
+    .modal-footer {
+        padding: 0.75rem 1rem !important;
+    }
+
+    .modal-body {
+        padding: 1rem !important;
+        max-height: calc(100vh - 140px);
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* Availability slot rows on mobile */
+    .avail-slot-row .d-flex {
+        padding: 0.35rem 0.5rem !important;
+        gap: 0.35rem !important;
+    }
+
+    .avail-slot-row input[type="time"] {
+        font-size: 0.8rem !important;
+        padding: 0.3rem 0.35rem !important;
+        min-width: 0 !important;
+        flex: 1 1 0;
+    }
+
+    /* Task Card Action Buttons Wrap */
+    .task-card .d-flex.gap-2 {
+        flex-wrap: wrap;
+        gap: 0.35rem !important;
+    }
+
+    /* Auth Screen on Mobile */
+    .auth-lock-card {
+        padding: 1.5rem 1.25rem !important;
+        margin: 1rem;
+        max-width: 100% !important;
+        border-radius: 20px;
+    }
+
+    .auth-masked-input {
+        font-size: 1.4rem !important;
+        letter-spacing: 4px !important;
+    }
+
+    /* Analytics Charts on Mobile */
+    .card-body canvas {
+        max-width: 100%;
+    }
+}
+
+/* Extra Small Phones (< 576px) */
+@media (max-width: 575.98px) {
+    .container-fluid {
+        padding-left: 0.65rem !important;
+        padding-right: 0.65rem !important;
+    }
+
     .brand-title-text {
         font-size: 1.05rem;
     }
-    .hero-title {
-        font-size: 1.5rem;
-    }
-    .metric-value {
-        font-size: 1.5rem;
-    }
-    .matrix-table thead tr th {
-        font-size: 0.6rem;
-        padding: 0.5rem 0.2rem;
-    }
-    .matrix-table tbody td {
-        height: 75px;
-        padding: 0.25rem;
-    }
-    .matrix-cell-card {
-        height: 68px;
-        padding: 0.3rem;
-    }
-    .cell-title-text {
-        font-size: 0.6rem;
-    }
-    .matrix-day-cell {
-        font-size: 0.7rem;
-        width: 55px;
-    }
-    .time-label {
-        width: 65px;
-        font-size: 0.65rem;
-        padding: 0.3rem 0.6rem;
-    }
-}
 
-@media (max-width: 767px) {
-    .hero-welcome-card {
-        padding: 1.25rem;
-    }
-    .hero-title {
-        font-size: 1.25rem;
-    }
-    .hero-subtitle {
-        font-size: 0.9rem;
-    }
-    .metric-card .card-body {
-        padding: 0.9rem 1rem;
-    }
-    .metric-value {
-        font-size: 1.25rem;
-    }
-    .metric-icon-box {
-        width: 36px;
-        height: 36px;
-        font-size: 1rem;
-    }
-    .matrix-container-card {
-        border-radius: var(--radius-md);
-    }
-    .matrix-table thead tr th {
-        font-size: 0.5rem;
-        padding: 0.3rem 0.1rem;
-    }
-    .matrix-table tbody td {
-        height: 60px;
-        padding: 0.15rem;
-    }
-    .matrix-cell-card {
-        height: 55px;
-        padding: 0.2rem;
-        border-radius: 8px;
-    }
-    .cell-title-text {
-        font-size: 0.5rem;
-    }
-    .cell-time-label {
-        font-size: 0.5rem;
-    }
-    .cell-prio-badge {
-        font-size: 0.45rem;
-        padding: 0.05rem 0.3rem;
-    }
-    .matrix-day-cell {
-        font-size: 0.6rem;
-        width: 40px;
-        padding: 0.3rem 0.1rem;
-    }
-    .time-label {
-        width: 55px;
-        font-size: 0.6rem;
-        padding: 0.25rem 0.4rem;
-    }
-    .scheduled-item {
-        font-size: 0.75rem;
-        padding: 0.3rem 0.5rem;
-    }
-    .timetable-slot {
-        min-height: 40px;
-    }
-}
-
-@media (max-width: 575px) {
-    .container-fluid {
-        padding-left: 0.75rem;
-        padding-right: 0.75rem;
-    }
     .btn-sm {
-        font-size: 0.7rem;
-        padding: 0.25rem 0.6rem;
-    }
-    .brand-gem {
-        width: 32px;
-        height: 32px;
-        font-size: 0.9rem;
-    }
-    .brand-title-text {
-        font-size: 0.9rem;
-    }
-    .brand-badge {
-        font-size: 0.5rem;
-        padding: 0.05rem 0.3rem;
-    }
-    .nav-minimal-pills .nav-link {
         font-size: 0.75rem;
-        padding: 0.4rem 0.7rem !important;
+        padding: 0.3rem 0.7rem;
+    }
+
+    /* Floating clock mobile clamping */
+    .floating-clock-widget {
+        bottom: 12px;
+        right: 12px;
+        max-width: calc(100vw - 24px);
+        padding: 8px 12px;
+    }
+
+    .floating-clock-time {
+        font-size: 1.35rem;
     }
 }
 

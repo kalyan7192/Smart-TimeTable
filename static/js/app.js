@@ -348,17 +348,62 @@ function showToast(message, type = 'info') {
 
 // Navigation Tab Switching
 function initNavigation() {
+    initNavbarToggler();
+
     const navLinks = document.querySelectorAll('#mainNav .nav-link');
     navLinks.forEach(link => {
         link.addEventListener('click', (e) => {
             e.preventDefault();
             const tabName = link.dataset.tab;
-            if (tabName) switchToTab(tabName);
+            if (tabName) {
+                switchToTab(tabName);
+                closeMobileNavbar();
+            }
         });
     });
 }
 
+function initNavbarToggler() {
+    const toggler = document.querySelector('.navbar-toggler');
+    const navCollapse = document.getElementById('mainNavbarContent');
+    if (!toggler || !navCollapse) return;
+
+    // Direct, reliable click handler
+    toggler.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (typeof bootstrap !== 'undefined' && bootstrap.Collapse) {
+            const bsCollapse = bootstrap.Collapse.getOrCreateInstance(navCollapse, { toggle: false });
+            bsCollapse.toggle();
+        } else {
+            navCollapse.classList.toggle('show');
+        }
+    });
+
+    // Close menu when clicking anywhere outside navbar
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.navbar-minimal') && navCollapse.classList.contains('show')) {
+            closeMobileNavbar();
+        }
+    });
+}
+
+function closeMobileNavbar() {
+    const navCollapse = document.getElementById('mainNavbarContent');
+    if (navCollapse && navCollapse.classList.contains('show')) {
+        if (typeof bootstrap !== 'undefined' && bootstrap.Collapse) {
+            const bsCollapse = bootstrap.Collapse.getInstance(navCollapse);
+            if (bsCollapse) bsCollapse.hide();
+            else navCollapse.classList.remove('show');
+        } else {
+            navCollapse.classList.remove('show');
+        }
+    }
+}
+
 function switchToTab(tabName) {
+    closeMobileNavbar();
     state.currentTab = tabName;
     document.querySelectorAll('#mainNav .nav-link').forEach(l => {
         l.classList.toggle('active', l.dataset.tab === tabName);
@@ -1707,6 +1752,7 @@ function openAddTaskModal() {
     const specificTimeInput = document.getElementById('taskSpecificStartTimeInput');
     if (specificTimeInput) specificTimeInput.value = getNextQuarterHourTimeString();
 
+    closeMobileNavbar();
     openModal('taskModal');
 }
 
@@ -3105,6 +3151,8 @@ window.toggleClockCollapse = toggleClockCollapse;
 window.updateFloatingClock = updateFloatingClock;
 window.resetClockPositionToDefault = resetClockPositionToDefault;
 
+window.closeMobileNavbar = closeMobileNavbar;
+window.initNavbarToggler = initNavbarToggler;
 window.getLocalDateString = getLocalDateString;
 window.openModal = openModal;
 window.closeModal = closeModal;
