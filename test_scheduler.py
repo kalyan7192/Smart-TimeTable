@@ -88,6 +88,7 @@ class TestSchedulerEngine(unittest.TestCase):
 
     def test_weekly_recurring_tasks_sat_mon(self):
         """Test recurring tasks on Saturday and Monday."""
+        from datetime import datetime
         availability = [
             {"day": "Working Day", "slots": [{"start": "08:00", "end": "12:00"}, {"start": "14:00", "end": "18:00"}]},
             {"day": "Holiday", "slots": [{"start": "09:00", "end": "13:00"}, {"start": "15:00", "end": "18:00"}]}
@@ -104,13 +105,12 @@ class TestSchedulerEngine(unittest.TestCase):
                 "allowSplit": True
             }
         ]
-        result = self.scheduler.generate(tasks, [], availability, "2026-08-24", 14)
+        result = self.scheduler.generate(tasks, [], availability, "2026-08-24", 14, current_time=datetime(2026, 8, 24, 7, 0))
         sched = result["timetable"]
         rec_items = [s for s in sched if s.get("taskId") == "rec_sat_mon"]
         self.assertGreater(len(rec_items), 0)
         
         # Check all dates are Saturday or Monday
-        from datetime import datetime
         for item in rec_items:
             dt = datetime.strptime(item["date"], "%Y-%m-%d")
             day_name = dt.strftime("%A")
@@ -120,6 +120,7 @@ class TestSchedulerEngine(unittest.TestCase):
 
     def test_monthly_recurring_tasks_by_date(self):
         """Test recurring tasks on a specific date of every month (e.g. 5th and 15th)."""
+        from datetime import datetime
         availability = [
             {"day": "Working Day", "slots": [{"start": "09:00", "end": "17:00"}]},
             {"day": "Holiday", "slots": [{"start": "10:00", "end": "16:00"}]}
@@ -137,7 +138,7 @@ class TestSchedulerEngine(unittest.TestCase):
                 "specificStartTime": "10:00"
             }
         ]
-        result = self.scheduler.generate(tasks, [], availability, "2026-08-01", 30)
+        result = self.scheduler.generate(tasks, [], availability, "2026-08-01", 30, current_time=datetime(2026, 8, 1, 8, 0))
         sched = result["timetable"]
         rec_items = [s for s in sched if s.get("taskId") == "rec_month_15"]
         self.assertGreater(len(rec_items), 0)
@@ -147,6 +148,39 @@ class TestSchedulerEngine(unittest.TestCase):
             self.assertEqual(item["endTime"], "11:30")
             self.assertTrue(item.get("isPinned"))
             self.assertTrue(item.get("isRecurring"))
+
+    def test_system_time_trims_past_morning_slots(self):
+        """Test that if system time is 14:00 on today, tasks are NOT scheduled in morning past hours (e.g. 06:00-13:00)."""
+        from datetime import datetime
+        availability = [
+            {"day": "Working Day", "slots": [
+                {"start": "06:00", "end": "08:00"},
+                {"start": "09:00", "end": "13:00"},
+                {"start": "14:00", "end": "18:00"},
+                {"start": "20:00", "end": "22:00"}
+            ]}
+        ]
+        tasks = [
+            {
+                "id": "t_afternoon",
+                "title": "Afternoon Urgent Task",
+                "priority": "high",
+                "deadline": "2026-08-26",
+                "estimatedDuration": 60,
+                "completed": False
+            }
+        ]
+        # Simulate system time at 14:02 PM on 2026-08-26 (Wednesday)
+        sim_now = datetime(2026, 8, 26, 14, 2, 0)
+        result = self.scheduler.generate(tasks, [], availability, "2026-08-26", 3, current_time=sim_now)
+        sched = result["timetable"]
+        t_items = [s for s in sched if s.get("taskId") == "t_afternoon"]
+        self.assertGreater(len(t_items), 0)
+        for item in t_items:
+            if item["date"] == "2026-08-26":
+                # Start time must be >= 14:15 (trimmed morning slots)
+                self.assertGreaterEqual(item["startTime"], "14:15")
+                print(f"[TEST VERIFICATION] Task correctly scheduled at {item['date']} {item['startTime']} - {item['endTime']} (>= 14:15)")
 
 if __name__ == '__main__':
     unittest.main()

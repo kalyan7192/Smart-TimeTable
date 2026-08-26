@@ -40,6 +40,38 @@ function getLocalDateString(d = new Date()) {
     return `${year}-${month}-${day}`;
 }
 
+// Universal System Time Helper (Returns real-time device date & clock for backend scheduling)
+function getClientSystemDateTime() {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const hours = String(now.getHours()).padStart(2, '0');
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const seconds = String(now.getSeconds()).padStart(2, '0');
+    return {
+        date: `${year}-${month}-${day}`,
+        time: `${hours}:${minutes}`,
+        iso: `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`,
+        fullDate: now
+    };
+}
+window.getClientSystemDateTime = getClientSystemDateTime;
+
+// Returns current time rounded up to next 15-minute slot (e.g. 14:02 -> 14:15)
+function getNextQuarterHourTimeString(offsetMinutes = 0) {
+    const now = new Date();
+    if (offsetMinutes > 0) {
+        now.setMinutes(now.getMinutes() + offsetMinutes);
+    }
+    const mins = Math.ceil(now.getMinutes() / 15) * 15;
+    now.setMinutes(mins, 0, 0);
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+}
+window.getNextQuarterHourTimeString = getNextQuarterHourTimeString;
+
 
 const state = {
     currentTab: 'dashboard',
@@ -66,6 +98,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initNavigation();
     initDatePicker();
     initTaskFilters();
+    initFloatingClock();
     checkAuthStatus();
 
 
@@ -370,13 +403,15 @@ function initDatePicker() {
 // Data Fetching with Response Validation
 async function loadAllData() {
     try {
+        const sysTime = getClientSystemDateTime();
+        const curDate = state.selectedDate || sysTime.date;
         const [tasksRes, eventsRes, availRes, schedRes, holidaysRes, todayAvailRes, dateOverridesRes] = await Promise.all([
             fetch('/api/tasks'),
             fetch('/api/fixed-events'),
             fetch('/api/availability'),
-            fetch(`/api/timetable?startDate=${state.selectedDate}`),
+            fetch(`/api/timetable?startDate=${curDate}&clientNow=${encodeURIComponent(sysTime.iso)}`),
             fetch('/api/holidays'),
-            fetch('/api/availability/today'),
+            fetch(`/api/availability/today?date=${curDate}&clientNow=${encodeURIComponent(sysTime.iso)}`),
             fetch('/api/availability/date-overrides')
         ]);
 
@@ -399,8 +434,9 @@ async function loadAllData() {
         }
 
 
-        // Re-render dashboard
+        // Re-render dashboard & floating clock status
         loadDashboard();
+        updateFloatingClock();
 
         // Re-render the active view to reflect all changes immediately
         if (state.currentTab === 'tasks') renderTasksView();
@@ -1630,8 +1666,8 @@ function toggleSpecificTiming(isSpecific) {
             if (dateInput && !dateInput.value) {
                 dateInput.value = state.selectedDate || getLocalDateString(new Date());
             }
-            if (timeInput && !timeInput.value) {
-                timeInput.value = '09:00';
+            if (timeInput && (!timeInput.value || timeInput.value === '09:00')) {
+                timeInput.value = getNextQuarterHourTimeString();
             }
         } else {
             fields.style.display = 'none';
@@ -1668,6 +1704,8 @@ function openAddTaskModal() {
     toggleSpecificTiming(false);
     const specificDateInput = document.getElementById('taskSpecificDateInput');
     if (specificDateInput) specificDateInput.value = state.selectedDate || getLocalDateString(new Date());
+    const specificTimeInput = document.getElementById('taskSpecificStartTimeInput');
+    if (specificTimeInput) specificTimeInput.value = getNextQuarterHourTimeString();
 
     openModal('taskModal');
 }
@@ -1725,7 +1763,7 @@ function openEditTaskModal(taskId) {
             document.getElementById('taskSpecificDateInput').value = task.specificDate || '';
         }
         if (document.getElementById('taskSpecificStartTimeInput')) {
-            document.getElementById('taskSpecificStartTimeInput').value = task.specificStartTime || '09:00';
+            document.getElementById('taskSpecificStartTimeInput').value = task.specificStartTime || getNextQuarterHourTimeString();
         }
     }
 
@@ -1834,6 +1872,7 @@ async function saveTask() {
     const subtaskSum = subtasks.reduce((sum, s) => sum + s.duration, 0);
     const finalDuration = subtasks.length > 0 ? subtaskSum : duration;
 
+    const sysTime = getClientSystemDateTime();
     const payload = {
         title,
         deadline,
@@ -1855,7 +1894,8 @@ async function saveTask() {
             daysOfWeek: recurringDays,
             monthDay: recurringMonthDay
         },
-        subtasks
+        subtasks,
+        clientNow: sysTime.iso
     };
 
     try {
@@ -2611,11 +2651,16 @@ async function saveAvailabilitySettings() {
 // Global Trigger Timetable Generation
 async function triggerTimetableGeneration() {
     showToast("Analyzing tasks, gaps, deadlines & fixed events...", "info");
+    const sysTime = getClientSystemDateTime();
     try {
         const res = await fetch('/api/generate-timetable', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ startDate: state.selectedDate, days: 14 })
+            body: JSON.stringify({
+                startDate: state.selectedDate || sysTime.date,
+                days: 14,
+                clientNow: sysTime.iso
+            })
         });
 
         const data = await res.json();
@@ -2778,9 +2823,288 @@ function renderHolidayList() {
 
 
 // ============================================================
+// FLOATING LIVE DATE & TIME CONTROLLER (BOTTOM-RIGHT & DRAGGABLE)
+// ============================================================
+let clockFormat12H = localStorage.getItem('smarttask_clock_format') === '12h';
+let clockCollapsed = localStorage.getItem('smarttask_clock_collapsed') === 'true';
+let wasClockDragged = false;
+
+function initFloatingClock() {
+    const widget = document.getElementById('floatingClockWidget');
+    if (!widget) return;
+
+    // Reset position to default bottom-right on app startup/session start
+    resetClockPositionToDefault(widget);
+
+    if (clockCollapsed) {
+        widget.classList.add('collapsed');
+    } else {
+        widget.classList.remove('collapsed');
+    }
+
+    updateClockFormatBadge();
+    updateFloatingClock();
+    makeFloatingClockDraggable();
+    setInterval(updateFloatingClock, 1000);
+}
+
+function resetClockPositionToDefault(widget) {
+    widget = widget || document.getElementById('floatingClockWidget');
+    if (!widget) return;
+    widget.style.left = 'auto';
+    widget.style.top = 'auto';
+    widget.style.bottom = '24px';
+    widget.style.right = '24px';
+}
+
+function makeFloatingClockDraggable() {
+    const widget = document.getElementById('floatingClockWidget');
+    if (!widget) return;
+
+    let isDragging = false;
+    let startX = 0, startY = 0;
+    let initialLeft = 0, initialTop = 0;
+    let hasMoved = false;
+
+    function onPointerDown(e) {
+        // Ignore clicks on buttons (collapse button, 12h/24h badge button)
+        if (e.target.closest('button')) {
+            return;
+        }
+
+        isDragging = true;
+        hasMoved = false;
+
+        const clientX = (e.touches && e.touches.length > 0) ? e.touches[0].clientX : e.clientX;
+        const clientY = (e.touches && e.touches.length > 0) ? e.touches[0].clientY : e.clientY;
+
+        const rect = widget.getBoundingClientRect();
+        startX = clientX;
+        startY = clientY;
+        initialLeft = rect.left;
+        initialTop = rect.top;
+
+        widget.classList.add('is-dragging');
+
+        // Switch to explicit left/top coordinates for fluid movement
+        widget.style.left = `${initialLeft}px`;
+        widget.style.top = `${initialTop}px`;
+        widget.style.bottom = 'auto';
+        widget.style.right = 'auto';
+
+        if (e.type === 'mousedown') {
+            document.addEventListener('mousemove', onPointerMove);
+            document.addEventListener('mouseup', onPointerUp);
+        } else if (e.type === 'touchstart') {
+            document.addEventListener('touchmove', onPointerMove, { passive: false });
+            document.addEventListener('touchend', onPointerUp);
+            document.addEventListener('touchcancel', onPointerUp);
+        }
+    }
+
+    function onPointerMove(e) {
+        if (!isDragging) return;
+
+        const clientX = (e.touches && e.touches.length > 0) ? e.touches[0].clientX : e.clientX;
+        const clientY = (e.touches && e.touches.length > 0) ? e.touches[0].clientY : e.clientY;
+
+        const dx = clientX - startX;
+        const dy = clientY - startY;
+
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+            hasMoved = true;
+            wasClockDragged = true;
+        }
+
+        if (e.cancelable && e.type.startsWith('touch')) {
+            e.preventDefault(); // Prevent page scroll on touch drag
+        }
+
+        const rect = widget.getBoundingClientRect();
+        const widgetWidth = rect.width || 240;
+        const widgetHeight = rect.height || 100;
+
+        // Viewport boundaries with safety padding
+        const minLeft = 10;
+        const maxLeft = Math.max(10, window.innerWidth - widgetWidth - 10);
+        const minTop = 10;
+        const maxTop = Math.max(10, window.innerHeight - widgetHeight - 10);
+
+        let newLeft = initialLeft + dx;
+        let newTop = initialTop + dy;
+
+        // Clamp inside screen bounds
+        newLeft = Math.max(minLeft, Math.min(newLeft, maxLeft));
+        newTop = Math.max(minTop, Math.min(newTop, maxTop));
+
+        widget.style.left = `${newLeft}px`;
+        widget.style.top = `${newTop}px`;
+    }
+
+    function onPointerUp(e) {
+        if (!isDragging) return;
+        isDragging = false;
+        widget.classList.remove('is-dragging');
+
+        document.removeEventListener('mousemove', onPointerMove);
+        document.removeEventListener('mouseup', onPointerUp);
+        document.removeEventListener('touchmove', onPointerMove);
+        document.removeEventListener('touchend', onPointerUp);
+        document.removeEventListener('touchcancel', onPointerUp);
+
+        if (hasMoved) {
+            setTimeout(() => { wasClockDragged = false; }, 150);
+        } else {
+            wasClockDragged = false;
+        }
+    }
+
+    widget.addEventListener('mousedown', onPointerDown);
+    widget.addEventListener('touchstart', onPointerDown, { passive: true });
+
+    // Double-click to instantly snap back to default bottom-right
+    widget.addEventListener('dblclick', (e) => {
+        if (!e.target.closest('button')) {
+            resetClockPositionToDefault(widget);
+            showToast("Clock position snapped back to bottom-right", "info");
+        }
+    });
+
+    // Keep within bounds when browser window is resized
+    window.addEventListener('resize', () => {
+        if (widget.style.left && widget.style.left !== 'auto') {
+            const rect = widget.getBoundingClientRect();
+            const maxLeft = Math.max(10, window.innerWidth - rect.width - 10);
+            const maxTop = Math.max(10, window.innerHeight - rect.height - 10);
+            const currentLeft = parseFloat(widget.style.left) || 0;
+            const currentTop = parseFloat(widget.style.top) || 0;
+
+            if (currentLeft > maxLeft || currentTop > maxTop) {
+                widget.style.left = `${Math.max(10, Math.min(currentLeft, maxLeft))}px`;
+                widget.style.top = `${Math.max(10, Math.min(currentTop, maxTop))}px`;
+            }
+        }
+    });
+}
+
+function updateClockFormatBadge() {
+    const badge = document.getElementById('floatingClockFormatBadge');
+    if (badge) {
+        badge.textContent = clockFormat12H ? '12H' : '24H';
+    }
+}
+
+function toggleClockFormat() {
+    if (wasClockDragged) return; // Ignore format toggle if releasing a drag
+    clockFormat12H = !clockFormat12H;
+    localStorage.setItem('smarttask_clock_format', clockFormat12H ? '12h' : '24h');
+    updateClockFormatBadge();
+    updateFloatingClock();
+}
+
+function toggleClockCollapse() {
+    if (wasClockDragged) return; // Ignore collapse toggle if releasing a drag
+    const widget = document.getElementById('floatingClockWidget');
+    if (!widget) return;
+    
+    clockCollapsed = !clockCollapsed;
+    localStorage.setItem('smarttask_clock_collapsed', clockCollapsed ? 'true' : 'false');
+    
+    if (clockCollapsed) {
+        widget.classList.add('collapsed');
+    } else {
+        widget.classList.remove('collapsed');
+    }
+    updateFloatingClock();
+}
+
+function updateFloatingClock() {
+    const now = new Date();
+    
+    // Day of Week
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const dayName = days[now.getDay()];
+    
+    // Date components
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const dateFormatted = `${dd}-${mm}-${yyyy}`;
+    const dateIso = `${yyyy}-${mm}-${dd}`;
+    
+    // Time components
+    let hours = now.getHours();
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const seconds = String(now.getSeconds()).padStart(2, '0');
+    let ampm = '';
+    
+    if (clockFormat12H) {
+        ampm = hours >= 12 ? 'PM' : 'AM';
+        hours = hours % 12;
+        hours = hours ? hours : 12; // 0 becomes 12
+    }
+    const hoursStr = String(hours).padStart(2, '0');
+    const timeStr = `${hoursStr}:${minutes}:${seconds}`;
+
+    // Update Elements
+    const dayEl = document.getElementById('floatingClockDay');
+    if (dayEl) dayEl.textContent = dayName;
+
+    const timeEl = document.getElementById('floatingClockTime');
+    if (timeEl) timeEl.textContent = timeStr;
+
+    const ampmEl = document.getElementById('floatingClockAmPm');
+    if (ampmEl) ampmEl.textContent = ampm;
+
+    const dateTextEl = document.getElementById('floatingClockDateText');
+    if (dateTextEl) dateTextEl.textContent = dateFormatted;
+
+    // Mini pill updates
+    const miniTimeEl = document.getElementById('floatingClockMiniTime');
+    if (miniTimeEl) miniTimeEl.textContent = `${timeStr} ${ampm}`.trim();
+
+    const miniDateEl = document.getElementById('floatingClockMiniDate');
+    if (miniDateEl) miniDateEl.textContent = dateFormatted;
+
+    // Determine Day Type (Working Day, Holiday, Date Override)
+    const dayTypeEl = document.getElementById('floatingClockDayType');
+    if (dayTypeEl) {
+        const weeklyOffDays = (state.settings && state.settings.weeklyOffDays) || ['Saturday', 'Sunday'];
+        const holidayEntry = (state.holidays || []).find(h => h.date === dateIso);
+        const hasTodayOverride = state.todayAvailability && state.todayAvailability.date === dateIso && state.todayAvailability.isOverridden;
+
+        if (hasTodayOverride) {
+            dayTypeEl.className = 'floating-clock-daytype badge rounded-pill badge-custom';
+            dayTypeEl.innerHTML = '<i class="fa-solid fa-clock-rotate-left me-1"></i> Custom Today';
+        } else if (holidayEntry) {
+            if (holidayEntry.type === 'working' || holidayEntry.isWorkingOverride) {
+                dayTypeEl.className = 'floating-clock-daytype badge rounded-pill badge-working';
+                dayTypeEl.innerHTML = '<i class="fa-solid fa-briefcase me-1"></i> Working (Override)';
+            } else {
+                dayTypeEl.className = 'floating-clock-daytype badge rounded-pill badge-holiday';
+                dayTypeEl.innerHTML = `<i class="fa-solid fa-umbrella-beach me-1"></i> ${holidayEntry.label || 'Holiday'}`;
+            }
+        } else if (weeklyOffDays.includes(dayName)) {
+            dayTypeEl.className = 'floating-clock-daytype badge rounded-pill badge-holiday';
+            dayTypeEl.innerHTML = '<i class="fa-solid fa-calendar-xmark me-1"></i> Weekly Off';
+        } else {
+            dayTypeEl.className = 'floating-clock-daytype badge rounded-pill badge-working';
+            dayTypeEl.innerHTML = '<i class="fa-solid fa-briefcase me-1"></i> Working Day';
+        }
+    }
+}
+
+
+// ============================================================
 // GLOBAL WINDOW BINDINGS (single clean block — no duplicates)
 // All functions referenced by onclick= in HTML must be bound here
 // ============================================================
+window.initFloatingClock = initFloatingClock;
+window.toggleClockFormat = toggleClockFormat;
+window.toggleClockCollapse = toggleClockCollapse;
+window.updateFloatingClock = updateFloatingClock;
+window.resetClockPositionToDefault = resetClockPositionToDefault;
+
 window.getLocalDateString = getLocalDateString;
 window.openModal = openModal;
 window.closeModal = closeModal;

@@ -1208,9 +1208,55 @@
 
 
 
-    <!-- Toast -->
-    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+    <!-- Floating Live Date & Time Widget (Bottom-Right, Draggable) -->
+    <div id="floatingClockWidget" class="floating-clock-widget shadow-lg" role="region" aria-label="Current Date and Time" title="Drag to reposition anywhere (Double-click to reset)">
+        <!-- Expanded Header -->
+        <div class="floating-clock-header d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-center">
+                <i class="fa-solid fa-grip-vertical text-muted me-2 floating-clock-drag-icon" title="Drag to reposition"></i>
+                <span class="live-pulse-dot"></span>
+                <span class="fw-bold floating-day-label" id="floatingClockDay">Loading...</span>
+            </div>
+            <div class="d-flex align-items-center gap-1">
+                <button class="btn btn-xs floating-clock-btn p-0 border-0" id="floatingClockFormatToggle" title="Toggle 12h / 24h format" onclick="toggleClockFormat()">
+                    <span class="badge bg-primary-subtle text-primary fw-bold" id="floatingClockFormatBadge">24H</span>
+                </button>
+                <button class="btn btn-xs floating-clock-btn text-muted p-1 border-0" id="floatingClockToggle" title="Minimize / Expand" onclick="toggleClockCollapse()">
+                    <i class="fa-solid fa-chevron-down" id="floatingClockToggleIcon"></i>
+                </button>
+            </div>
+        </div>
 
+        <!-- Expanded Body: Time & Date -->
+        <div class="floating-clock-body text-center" id="floatingClockBody">
+            <div class="floating-clock-time-wrapper" onclick="toggleClockFormat()" role="button" title="Click to toggle 12-hour/24-hour mode">
+                <span class="floating-clock-time" id="floatingClockTime">--:--:--</span>
+                <span class="floating-clock-ampm" id="floatingClockAmPm"></span>
+            </div>
+            <div class="floating-clock-date-row d-flex align-items-center justify-content-center gap-2 mt-1">
+                <span class="floating-clock-date" id="floatingClockDate">
+                    <i class="fa-regular fa-calendar-days text-primary me-1"></i>
+                    <span id="floatingClockDateText">--/--/----</span>
+                </span>
+                <span class="floating-clock-dot">•</span>
+                <span class="floating-clock-daytype badge rounded-pill badge-working" id="floatingClockDayType">
+                    <i class="fa-solid fa-briefcase me-1"></i> Working Day
+                </span>
+            </div>
+        </div>
+
+        <!-- Collapsed Mini Pill View -->
+        <div class="floating-clock-mini d-none align-items-center gap-2" id="floatingClockMini" onclick="toggleClockCollapse()" role="button" title="Click to expand clock (or Drag)">
+            <i class="fa-solid fa-grip-vertical text-muted me-1 small floating-clock-drag-icon"></i>
+            <span class="live-pulse-dot"></span>
+            <span class="fw-bold font-monospace text-primary" id="floatingClockMiniTime">--:--:--</span>
+            <span class="text-muted small" id="floatingClockMiniDate">--/--/----</span>
+            <i class="fa-solid fa-chevron-up text-primary small ms-1"></i>
+        </div>
+    </div>
+
+    <!-- Toast Notification (Top-Right) -->
+    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1090;">
         <div id="liveToast" class="toast align-items-center text-white border-0 shadow-lg" role="alert" aria-live="assertive" aria-atomic="true">
             <div class="d-flex"><div class="toast-body" id="toastMessage"></div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>
         </div>

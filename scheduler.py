@@ -156,20 +156,15 @@ class IntelligentScheduler:
         return f"Every {', '.join(short_days)}"
 
     def build_free_gaps(self, start_date_str, num_days, availability_list, fixed_events,
-                        holiday_map=None, weekly_off_days=None, date_overrides=None):
+                        holiday_map=None, weekly_off_days=None, date_overrides=None, current_time=None):
         """
-        Builds free time intervals (gaps) for each day.
-
-        PRIORITY ORDER per date (highest wins):
-          1. Specific date override (e.g. TODAY's custom hours) → uses custom slots
-          2. Specific date isWorkingOverride=True  → OPEN  (even if it's Sat/Sun or a weekday holiday)
-          3. Specific date isWorkingOverride=False → CLOSED (even if it's Mon-Fri)
-          4. Day-of-week is in weekly_off_days     → CLOSED (default: Saturday, Sunday)
-          5. Otherwise                              → OPEN (normal availability slots apply)
+        Builds free time intervals (gaps) for each day, strictly taking current system time into account.
+        Past days have 0 gaps. Today trims any hours that have already elapsed based on current_time.
         """
         start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date()
         daily_gaps = {}
-        now_dt = datetime.now()
+        now_dt = current_time if isinstance(current_time, datetime) else datetime.now()
+        today_date = now_dt.date()
         holiday_map = holiday_map or {}
         weekly_off_days = set(weekly_off_days or ["Saturday", "Sunday"])
 
@@ -178,6 +173,16 @@ class IntelligentScheduler:
             d = item.get("date")
             if d:
                 date_overrides_map[d] = item.get("slots", [])
+
+        default_working = [
+            {"start": "06:00", "end": "08:00"},
+            {"start": "16:00", "end": "18:00"},
+            {"start": "20:00", "end": "22:00"}
+        ]
+        default_holiday = [
+            {"start": "09:00", "end": "13:00"},
+            {"start": "15:00", "end": "18:00"}
+        ]
 
         avail_map = {}
         for item in availability_list:
@@ -192,6 +197,11 @@ class IntelligentScheduler:
             current_date = start_date + timedelta(days=d_idx)
             date_str = current_date.strftime("%Y-%m-%d")
             day_name = self.get_day_name(current_date)
+
+            # If the date is entirely in the past (before today's date), NO free gaps can be scheduled
+            if current_date < today_date:
+                daily_gaps[date_str] = []
+                continue
 
             # Classify day as Working Day or Holiday
             is_working_day = True
@@ -229,12 +239,13 @@ class IntelligentScheduler:
                 dt_st = datetime.combine(current_date, st)
                 dt_et = datetime.combine(current_date, et)
 
-                # Trim past time for today
-                if current_date == now_dt.date() and dt_et <= now_dt:
-                    continue
-                if current_date == now_dt.date() and dt_st < now_dt:
-                    mins = math.ceil(now_dt.minute / 15.0) * 15
-                    dt_st = now_dt.replace(minute=0, second=0, microsecond=0) + timedelta(minutes=mins)
+                # For today: strictly trim any time slot or portion that has already passed according to system clock
+                if current_date == today_date:
+                    if dt_et <= now_dt:
+                        continue
+                    if dt_st < now_dt:
+                        mins = math.ceil(now_dt.minute / 15.0) * 15
+                        dt_st = now_dt.replace(minute=0, second=0, microsecond=0) + timedelta(minutes=mins)
 
                 if dt_et > dt_st:
                     avail_intervals.append({"start": dt_st, "end": dt_et})
@@ -364,8 +375,10 @@ class IntelligentScheduler:
 
 
     def generate(self, tasks, fixed_events, availability_list, start_date_str, num_days=7,
-                 holidays=None, weekly_off_days=None, date_overrides=None):
-        current_time = datetime.now()
+                 holidays=None, weekly_off_days=None, date_overrides=None, current_time=None):
+        now_dt = current_time if isinstance(current_time, datetime) else datetime.now()
+        current_time = now_dt
+        today_date = now_dt.date()
 
         # Build holiday lookup map: { 'YYYY-MM-DD': {label, type, timingMode, isWorkingOverride} }
         holiday_map = {}
@@ -429,7 +442,8 @@ class IntelligentScheduler:
             availability_list, fixed_events_list,
             holiday_map=holiday_map,
             weekly_off_days=weekly_off_days,
-            date_overrides=date_overrides
+            date_overrides=date_overrides,
+            current_time=now_dt
         )
 
         scheduled_entries = []
@@ -486,6 +500,12 @@ class IntelligentScheduler:
                     p_start_time = self._parse_time(p_start_str)
                     cur_slot_start = datetime.combine(d_obj, p_start_time)
                 except Exception:
+                    continue
+
+                # Skip if date is in the past or start time has already passed today
+                if d_obj < today_date:
+                    continue
+                if d_obj == today_date and cur_slot_start < now_dt:
                     continue
 
                 pinned_span_start = cur_slot_start
@@ -589,6 +609,11 @@ class IntelligentScheduler:
                 flexible_regular.append(t)
                 continue
 
+            # If pinned time is in the past, fallback to flexible regular scheduling so it gets scheduled into next available slot
+            if p_date_obj < today_date or (p_date_obj == today_date and p_start_dt < now_dt):
+                flexible_regular.append(t)
+                continue
+
             subtasks = t.get("subtasks", [])
             cur_slot_start = p_start_dt
             pinned_span_start = p_start_dt
@@ -684,6 +709,8 @@ class IntelligentScheduler:
 
             for d_str in daily_gaps.keys():
                 d_obj = datetime.strptime(d_str, "%Y-%m-%d").date()
+                if d_obj < today_date:
+                    continue
                 if not self.is_date_matching_recurrence(d_obj, t):
                     continue
 
@@ -1089,7 +1116,7 @@ class IntelligentScheduler:
             "shortfalls": shortfalls
         }
 
-    def simulate_addition(self, tasks, fixed_events, availability_list, new_task, start_date_str=None):
+    def simulate_addition(self, tasks, fixed_events, availability_list, new_task, start_date_str=None, current_time=None):
 
         """
         What-If Simulation (2.4 Fix):
@@ -1099,7 +1126,7 @@ class IntelligentScheduler:
         - Generates schedule with copied tasks
         """
         if not start_date_str:
-            start_date_str = date.today().strftime("%Y-%m-%d")
+            start_date_str = (current_time.date() if isinstance(current_time, datetime) else date.today()).strftime("%Y-%m-%d")
 
         # Convert cursor or iterable to list
         tasks_list = list(tasks) if not isinstance(tasks, list) else tasks
@@ -1118,7 +1145,7 @@ class IntelligentScheduler:
 
         copied_tasks.append(sim_task)
 
-        result = self.generate(copied_tasks, copied_events, copied_avail, start_date_str)
+        result = self.generate(copied_tasks, copied_events, copied_avail, start_date_str, current_time=current_time)
 
         new_task_id = str(sim_task.get("_id", sim_task.get("id", "")))
         new_task_title = sim_task.get("title", "")

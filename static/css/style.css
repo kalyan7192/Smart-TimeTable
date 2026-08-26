@@ -1701,6 +1701,265 @@ body {
 }
 
 /* ============================================================
+   FLOATING LIVE DATE & TIME WIDGET (BOTTOM-RIGHT)
+   ============================================================ */
+.floating-clock-widget {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 1040;
+    min-width: 240px;
+    background: rgba(255, 255, 255, 0.90);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid rgba(99, 102, 241, 0.25);
+    border-radius: 18px;
+    padding: 10px 16px 12px 16px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 0 20px rgba(99, 102, 241, 0.15);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    user-select: none;
+    cursor: grab;
+    touch-action: none;
+    font-family: var(--font-primary);
+}
+
+.floating-clock-widget:hover {
+    box-shadow: 0 14px 38px rgba(0, 0, 0, 0.16), 0 0 25px rgba(99, 102, 241, 0.25);
+    border-color: rgba(99, 102, 241, 0.45);
+}
+
+.floating-clock-widget.is-dragging {
+    cursor: grabbing !important;
+    transition: none !important;
+    opacity: 0.94;
+    transform: scale(1.02);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.25), 0 0 32px rgba(99, 102, 241, 0.35);
+    border-color: rgba(99, 102, 241, 0.7);
+}
+
+.floating-clock-drag-icon {
+    font-size: 0.75rem;
+    opacity: 0.45;
+    cursor: grab;
+    transition: opacity 0.2s ease;
+}
+
+.floating-clock-widget:hover .floating-clock-drag-icon {
+    opacity: 0.9;
+}
+
+.floating-clock-header {
+    padding-bottom: 6px;
+    border-bottom: 1px dashed rgba(99, 102, 241, 0.18);
+    margin-bottom: 8px;
+    cursor: grab;
+}
+
+.floating-day-label {
+    font-size: 0.8rem;
+    color: var(--primary-700);
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+}
+
+.floating-clock-btn {
+    padding: 2px 6px;
+    font-size: 0.75rem;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.15s ease;
+}
+
+.floating-clock-btn:hover {
+    background: rgba(99, 102, 241, 0.12);
+    transform: scale(1.05);
+}
+
+.live-pulse-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    background-color: #10b981;
+    border-radius: 50%;
+    position: relative;
+    margin-right: 6px;
+    box-shadow: 0 0 8px #10b981;
+    animation: livePulse 2s infinite ease-in-out;
+}
+
+@keyframes livePulse {
+    0% {
+        transform: scale(0.95);
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+    }
+    70% {
+        transform: scale(1.15);
+        box-shadow: 0 0 0 7px rgba(16, 185, 129, 0);
+    }
+    100% {
+        transform: scale(0.95);
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+    }
+}
+
+.floating-clock-time-wrapper {
+    cursor: pointer;
+    padding: 2px 0;
+    transition: transform 0.15s ease;
+}
+
+.floating-clock-time-wrapper:hover {
+    transform: scale(1.04);
+}
+
+.floating-clock-time {
+    font-family: 'JetBrains Mono', monospace, 'Courier New';
+    font-size: 1.7rem;
+    font-weight: 800;
+    letter-spacing: 1px;
+    background: linear-gradient(135deg, #4338ca 0%, #6366f1 50%, #8b5cf6 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    display: inline-block;
+    line-height: 1.1;
+}
+
+.floating-clock-ampm {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--primary-600);
+    margin-left: 3px;
+    vertical-align: super;
+}
+
+.floating-clock-date-row {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.floating-clock-date {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.floating-clock-dot {
+    color: var(--text-muted);
+    font-weight: bold;
+}
+
+.floating-clock-daytype {
+    font-size: 0.7rem;
+    padding: 3px 8px;
+    font-weight: 700;
+}
+
+.floating-clock-daytype.badge-working {
+    background-color: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+}
+
+.floating-clock-daytype.badge-holiday {
+    background-color: #fff1f2;
+    color: #9f1239;
+    border: 1px solid #fecdd3;
+}
+
+.floating-clock-daytype.badge-custom {
+    background-color: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+}
+
+/* Collapsed Mini Pill View */
+.floating-clock-mini {
+    cursor: pointer;
+    font-size: 0.82rem;
+    padding: 2px 4px;
+}
+
+.floating-clock-widget.collapsed {
+    min-width: unset;
+    padding: 7px 14px;
+    border-radius: 30px;
+}
+
+.floating-clock-widget.collapsed .floating-clock-header,
+.floating-clock-widget.collapsed .floating-clock-body {
+    display: none !important;
+}
+
+.floating-clock-widget.collapsed .floating-clock-mini {
+    display: flex !important;
+}
+
+/* Dark Mode Theme Support */
+[data-theme="dark"] .floating-clock-widget {
+    background: rgba(15, 23, 42, 0.90);
+    border-color: rgba(99, 102, 241, 0.40);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 0 25px rgba(99, 102, 241, 0.2);
+}
+
+[data-theme="dark"] .floating-clock-widget:hover {
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 0 35px rgba(99, 102, 241, 0.35);
+    border-color: rgba(129, 140, 248, 0.6);
+}
+
+[data-theme="dark"] .floating-clock-header {
+    border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="dark"] .floating-day-label {
+    color: #c7d2fe;
+}
+
+[data-theme="dark"] .floating-clock-time {
+    background: linear-gradient(135deg, #a5b4fc 0%, #818cf8 50%, #c084fc 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-theme="dark"] .floating-clock-ampm {
+    color: #a5b4fc;
+}
+
+[data-theme="dark"] .floating-clock-date {
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .floating-clock-daytype.badge-working {
+    background-color: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.4);
+}
+
+[data-theme="dark"] .floating-clock-daytype.badge-holiday {
+    background-color: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border-color: rgba(239, 68, 68, 0.4);
+}
+
+[data-theme="dark"] .floating-clock-daytype.badge-custom {
+    background-color: rgba(59, 130, 246, 0.2);
+    color: #60a5fa;
+    border-color: rgba(59, 130, 246, 0.4);
+}
+
+@media (max-width: 576px) {
+    .floating-clock-widget {
+        bottom: 12px;
+        right: 12px;
+        min-width: 200px;
+        padding: 8px 12px;
+    }
+    .floating-clock-time {
+        font-size: 1.35rem;
+    }
+}
+
+/* ============================================================
    PRINT STYLES
    ============================================================ */
 @media print {

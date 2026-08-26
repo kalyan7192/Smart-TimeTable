@@ -54,10 +54,11 @@ async function runWhatIfSimulation() {
     }
 
     try {
+        const sysTime = (typeof getClientSystemDateTime === 'function') ? getClientSystemDateTime() : { iso: new Date().toISOString(), date: state.selectedDate };
         const res = await fetch('/api/what-if', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ task: simTask, startDate: state.selectedDate })
+            body: JSON.stringify({ task: simTask, startDate: state.selectedDate || sysTime.date, clientNow: sysTime.iso })
         });
         const data = await res.json();
 

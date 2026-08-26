@@ -42,6 +42,31 @@ def fmt_doc(doc):
         d["_id"] = str(d["_id"])
     return d
 
+def get_current_system_datetime(req_data=None, req_args=None):
+    """
+    Extracts client system datetime if provided, else falls back to server local datetime.now().
+    Ensures scheduling respects the user's current device clock (e.g. 14:00) rather than placing tasks in morning past hours.
+    """
+    now_str = None
+    if req_data and isinstance(req_data, dict):
+        now_str = req_data.get("clientNow") or req_data.get("currentDateTime") or req_data.get("clientTime")
+    if not now_str and req_args:
+        now_str = req_args.get("clientNow") or req_args.get("currentDateTime") or req_args.get("clientTime")
+    
+    if now_str:
+        try:
+            cleaned = str(now_str).replace("Z", "").split(".")[0]
+            if "T" in cleaned:
+                return datetime.fromisoformat(cleaned)
+            elif " " in cleaned:
+                return datetime.strptime(cleaned, "%Y-%m-%d %H:%M:%S")
+            elif len(cleaned) == 10 and "-" in cleaned:
+                return datetime.combine(datetime.strptime(cleaned, "%Y-%m-%d").date(), datetime.now().time())
+        except Exception as e:
+            print(f"[get_current_system_datetime] Error parsing client time '{now_str}': {e}")
+    
+    return datetime.now()
+
 def find_task_by_id(task_id):
     """
     Helper function (Part 2.1):
@@ -150,11 +175,13 @@ def tasks_api():
         if not data.get("title"):
             return jsonify({"error": "Title is required"}), 400
 
+        current_time = get_current_system_datetime(data)
+
         subtasks = []
         raw_subtasks = data.get("subtasks", [])
         for idx, st in enumerate(raw_subtasks):
             subtasks.append({
-                "id": st.get("id") or f"sub_{idx+1}_{int(datetime.now().timestamp())}",
+                "id": st.get("id") or f"sub_{idx+1}_{int(current_time.timestamp())}",
                 "title": st.get("title", f"Subtask {idx+1}"),
                 "duration": int(st.get("duration", 30)),
                 "order": int(st.get("order", idx+1)),
@@ -214,9 +241,9 @@ def tasks_api():
             "recurringMonthDay": recurring_month_day,
             "recurrence": recurrence,
             "completed": is_completed,
-            "completedAt": datetime.now().isoformat() if is_completed else None,
+            "completedAt": current_time.isoformat() if is_completed else None,
             "subtasks": subtasks,
-            "createdAt": datetime.now().isoformat()
+            "createdAt": current_time.isoformat()
         }
 
         res = db.tasks.insert_one(task)
@@ -490,12 +517,13 @@ def add_extra_hours_api():
 # --- TODAY & DATE-SPECIFIC AVAILABILITY API ---
 @app.route("/api/availability/today", methods=["GET", "POST", "DELETE"])
 def today_availability_api():
-    today_str = request.args.get("date", date.today().strftime('%Y-%m-%d'))
+    current_time = get_current_system_datetime(request.json if request.method == 'POST' else None, request.args)
+    today_str = request.args.get("date", current_time.strftime('%Y-%m-%d'))
     try:
         dt = datetime.strptime(today_str, "%Y-%m-%d")
         day_name = dt.strftime("%A")
     except Exception:
-        today_str = date.today().strftime('%Y-%m-%d')
+        today_str = current_time.strftime('%Y-%m-%d')
         dt = datetime.strptime(today_str, "%Y-%m-%d")
         day_name = dt.strftime("%A")
 
@@ -684,7 +712,8 @@ def _get_weekly_off_days():
 @app.route("/api/generate-timetable", methods=["POST"])
 def generate_timetable():
     params = request.json or {}
-    start_date = params.get("startDate", date.today().strftime('%Y-%m-%d'))
+    current_time = get_current_system_datetime(params)
+    start_date = params.get("startDate", current_time.strftime('%Y-%m-%d'))
     days = int(params.get("days", 14))
 
     tasks = db.tasks.find({"completed": False})
@@ -696,7 +725,7 @@ def generate_timetable():
 
     result = scheduler.generate(tasks, events, availability, start_date, days,
                                 holidays=holidays, weekly_off_days=weekly_off_days,
-                                date_overrides=date_overrides)
+                                date_overrides=date_overrides, current_time=current_time)
 
     db.schedules.delete_many({"startDate": start_date})
     db.schedules.insert_one({
@@ -706,19 +735,28 @@ def generate_timetable():
         "overload": result["overload"],
         "risks": result["risks"],
         "shortfalls": result.get("shortfalls", []),
-        "generatedAt": datetime.now().isoformat()
+        "generatedAt": current_time.isoformat()
     })
 
     return jsonify(result)
 
 @app.route("/api/timetable", methods=["GET"])
 def get_timetable():
-    start_date = request.args.get("startDate", date.today().strftime('%Y-%m-%d'))
+    current_time = get_current_system_datetime(None, request.args)
+    start_date = request.args.get("startDate", current_time.strftime('%Y-%m-%d'))
     days = int(request.args.get("days", 14))
 
     sched = db.schedules.find_one({"startDate": start_date})
     if sched and sched.get("days", 0) >= days and sched.get("timetable"):
-        return jsonify(fmt_doc(sched))
+        gen_at = sched.get("generatedAt")
+        if gen_at:
+            try:
+                gen_dt = datetime.fromisoformat(gen_at)
+                # Keep cache only if generated within last 5 minutes and on same day
+                if abs((current_time - gen_dt).total_seconds()) < 300:
+                    return jsonify(fmt_doc(sched))
+            except Exception:
+                pass
 
     tasks = db.tasks.find({"completed": False})
     events = db.fixed_events.find()
@@ -729,7 +767,7 @@ def get_timetable():
 
     result = scheduler.generate(tasks, events, availability, start_date, days,
                                 holidays=holidays, weekly_off_days=weekly_off_days,
-                                date_overrides=date_overrides)
+                                date_overrides=date_overrides, current_time=current_time)
 
 
     db.schedules.delete_many({"startDate": start_date})
@@ -740,25 +778,22 @@ def get_timetable():
         "overload": result["overload"],
         "risks": result["risks"],
         "shortfalls": result.get("shortfalls", []),
-        "generatedAt": datetime.now().isoformat()
+        "generatedAt": current_time.isoformat()
     })
     return jsonify(result)
-
-
-
-
 
 @app.route("/api/what-if", methods=["POST"])
 def what_if_simulation():
     data = request.json or {}
     new_task = data.get("task", {})
-    start_date = data.get("startDate", date.today().strftime('%Y-%m-%d'))
+    current_time = get_current_system_datetime(data)
+    start_date = data.get("startDate", current_time.strftime('%Y-%m-%d'))
 
     tasks = db.tasks.find({"completed": False})
     events = db.fixed_events.find()
     availability = db.availability.find()
 
-    result = scheduler.simulate_addition(tasks, events, availability, new_task, start_date)
+    result = scheduler.simulate_addition(tasks, events, availability, new_task, start_date, current_time=current_time)
     return jsonify(result)
 
 @app.route("/api/validate-move", methods=["POST"])

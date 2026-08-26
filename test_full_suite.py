@@ -206,7 +206,7 @@ class TestFullApplicationSuite(unittest.TestCase):
         task2_id = json.loads(res2.data)["id"]
 
         # 3. Generate Timetable over 30 days
-        gen_res = self.app.post('/api/generate-timetable', data=json.dumps({"startDate": "2026-08-01", "days": 30}), content_type='application/json')
+        gen_res = self.app.post('/api/generate-timetable', data=json.dumps({"startDate": "2026-08-01", "days": 30, "clientNow": "2026-08-01T08:00:00"}), content_type='application/json')
         self.assertEqual(gen_res.status_code, 200)
         gen_data = json.loads(gen_res.data)
         
@@ -227,6 +227,36 @@ class TestFullApplicationSuite(unittest.TestCase):
         # Cleanup test tasks
         self.app.delete(f'/api/tasks/{task1_id}')
         self.app.delete(f'/api/tasks/{task2_id}')
+
+    def test_09_current_system_time_trims_morning_hours(self):
+        """Test that tasks added at 14:00 are scheduled from afternoon onwards, not morning past hours."""
+        task_data = {
+            "title": "Real Time Afternoon Test",
+            "priority": "high",
+            "deadline": self.today,
+            "estimatedDuration": 60,
+            "allowSplit": False,
+            "clientNow": f"{self.today}T14:00:00"
+        }
+        res = self.app.post('/api/tasks', data=json.dumps(task_data), content_type='application/json')
+        self.assertEqual(res.status_code, 201)
+        task_id = json.loads(res.data)["id"]
+
+        gen_res = self.app.post('/api/generate-timetable', data=json.dumps({
+            "startDate": self.today,
+            "days": 3,
+            "clientNow": f"{self.today}T14:00:00"
+        }), content_type='application/json')
+        self.assertEqual(gen_res.status_code, 200)
+        gen_data = json.loads(gen_res.data)
+
+        scheduled = [s for s in gen_data.get("timetable", []) if s.get("taskId") == task_id]
+        self.assertGreater(len(scheduled), 0)
+        for s in scheduled:
+            if s["date"] == self.today:
+                self.assertGreaterEqual(s["startTime"], "14:00")
+
+        self.app.delete(f'/api/tasks/{task_id}')
 
 if __name__ == '__main__':
     unittest.main()
