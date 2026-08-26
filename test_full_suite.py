@@ -8,6 +8,20 @@ class TestFullApplicationSuite(unittest.TestCase):
         self.app = app.test_client()
         self.app.testing = True
         self.today = date.today().strftime("%Y-%m-%d")
+        # Backup live data to prevent tests from mutating user records
+        self.orig_avail = [dict(a) for a in db.availability.find()]
+        self.orig_settings = [dict(s) for s in db.settings.find()]
+
+    def tearDown(self):
+        # Restore live data
+        if hasattr(self, 'orig_avail') and self.orig_avail:
+            db.availability.delete_many({})
+            for a in self.orig_avail:
+                db.availability.insert_one(a)
+        if hasattr(self, 'orig_settings') and self.orig_settings:
+            db.settings.delete_many({})
+            for s in self.orig_settings:
+                db.settings.insert_one(s)
 
     def test_01_health_and_index(self):
         """Test home page loads with Smart TimeTable title."""
@@ -75,6 +89,22 @@ class TestFullApplicationSuite(unittest.TestCase):
 
         get_res = self.app.get('/api/fixed-events')
         self.assertEqual(get_res.status_code, 200)
+
+        # Test Editing / Updating Fixed Event
+        update_data = {
+            "title": "Suite Fixed Event Updated",
+            "startTime": "09:30",
+            "endTime": "11:30",
+            "category": "Education",
+            "appliesTo": ["working_day"]
+        }
+        put_res = self.app.put(f'/api/fixed-events/{event_id}', data=json.dumps(update_data), content_type='application/json')
+        self.assertEqual(put_res.status_code, 200)
+        put_json = json.loads(put_res.data)
+        self.assertTrue(put_json["success"])
+        self.assertEqual(put_json["event"]["title"], "Suite Fixed Event Updated")
+        self.assertEqual(put_json["event"]["startTime"], "09:30")
+        self.assertEqual(put_json["event"]["category"], "Education")
 
         del_res = self.app.delete(f'/api/fixed-events/{event_id}')
         self.assertEqual(del_res.status_code, 200)

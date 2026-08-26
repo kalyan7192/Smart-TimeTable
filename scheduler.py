@@ -179,24 +179,14 @@ class IntelligentScheduler:
             if d:
                 date_overrides_map[d] = item.get("slots", [])
 
-        default_working = [
-            {"start": "06:00", "end": "08:00"},
-            {"start": "16:00", "end": "18:00"},
-            {"start": "20:00", "end": "22:00"}
-        ]
-        default_holiday = [
-            {"start": "09:00", "end": "13:00"},
-            {"start": "15:00", "end": "18:00"}
-        ]
-
         avail_map = {}
         for item in availability_list:
             day_name = item.get("day")
             if day_name:
                 avail_map[day_name] = item.get("slots", [])
 
-        working_slots = avail_map.get("Working Day") or avail_map.get("Additional Working Day") or default_working
-        holiday_slots = avail_map.get("Holiday") or avail_map.get("Additional Holiday") or default_holiday
+        working_slots = avail_map["Working Day"] if "Working Day" in avail_map else (avail_map.get("Additional Working Day") if "Additional Working Day" in avail_map else default_working)
+        holiday_slots = avail_map["Holiday"] if "Holiday" in avail_map else (avail_map.get("Additional Holiday") if "Additional Holiday" in avail_map else default_holiday)
 
         for d_idx in range(num_days):
             current_date = start_date + timedelta(days=d_idx)
@@ -267,7 +257,7 @@ class IntelligentScheduler:
                             is_on_day = True
                     else:
                         # Holiday / Weekend
-                        if "holiday" in applies_to_lower or "both" in applies_to_lower or "everyday" in applies_to_lower:
+                        if "holiday" in applies_to_lower or "both" in applies_to_lower or "everyday" in applies_to_lower or day_name.lower() in applies_to_lower:
                             is_on_day = True
 
                 if is_on_day:

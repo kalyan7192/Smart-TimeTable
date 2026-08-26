@@ -419,12 +419,24 @@ def fixed_event_detail_api(event_id):
 def availability_api():
     if request.method == "POST":
         data = request.json or []
-        db.availability.delete_many({})
+        if isinstance(data, dict):
+            data = [data]
         for item in data:
-            db.availability.insert_one({
-                "day": item.get("day"),
-                "slots": item.get("slots", [])
-            })
+            day_name = item.get("day")
+            if day_name:
+                raw_slots = item.get("slots", [])
+                clean_slots = []
+                for s in raw_slots:
+                    st = s.get("start")
+                    et = s.get("end")
+                    if st and et and et > st:
+                        clean_slots.append({"start": st, "end": et})
+                clean_slots.sort(key=lambda s: s["start"])
+                db.availability.update_one(
+                    {"day": day_name},
+                    {"$set": {"day": day_name, "slots": clean_slots}},
+                    upsert=True
+                )
         _invalidate_schedule_cache()
         return jsonify({"success": True, "message": "Availability updated successfully"})
 
@@ -447,7 +459,9 @@ def availability_api():
                 ]
             }
         ]
-        return jsonify(default_avail)
+        for d in default_avail:
+            db.availability.update_one({"day": d["day"]}, {"$set": d}, upsert=True)
+        avail_list = [fmt_doc(a) for a in db.availability.find()]
 
     return jsonify(avail_list)
 

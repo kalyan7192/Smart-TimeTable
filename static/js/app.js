@@ -1980,7 +1980,14 @@ function renderFixedEventsTable() {
                 <td>${appliesBadge}</td>
                 <td><span class="badge bg-secondary badge-category-${(e.category||'').toLowerCase()}">${e.category || 'General'}</span></td>
                 <td class="text-end">
-                    <button class="btn btn-sm btn-outline-danger" onclick="deleteFixedEvent('${eId}')"><i class="fa-solid fa-trash"></i></button>
+                    <div class="d-inline-flex gap-1">
+                        <button class="btn btn-sm btn-light text-primary rounded-circle" onclick="openEditEventModal('${eId}')" title="Edit fixed event">
+                            <i class="fa-solid fa-pen-to-square"></i>
+                        </button>
+                        <button class="btn btn-sm btn-light text-danger rounded-circle" onclick="deleteFixedEvent('${eId}')" title="Delete fixed event">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
                 </td>
             </tr>`;
     }).join('');
@@ -2004,15 +2011,60 @@ function setEventPresetApplies(preset) {
 }
 
 function openAddEventModal() {
-    document.getElementById('eventIdInput').value = '';
+    const idInput = document.getElementById('eventIdInput');
+    if (idInput) idInput.value = '';
     document.getElementById('eventTitleInput').value = '';
     document.getElementById('eventStartTimeInput').value = '09:00';
     document.getElementById('eventEndTimeInput').value = '14:00';
+    document.getElementById('eventCategoryInput').value = 'Education';
     setEventPresetApplies('working');
+    const titleEl = document.getElementById('eventModalTitle');
+    if (titleEl) {
+        titleEl.innerHTML = `<i class="fa-solid fa-plus me-2 text-primary"></i> Add Fixed Event`;
+    }
+    openModal('eventModal');
+}
+
+function openEditEventModal(eventId) {
+    const event = state.fixedEvents.find(e => e.id === eventId || e._id === eventId);
+    if (!event) {
+        showToast("Fixed event not found", "warning");
+        return;
+    }
+
+    const idInput = document.getElementById('eventIdInput');
+    if (idInput) idInput.value = event.id || event._id;
+    document.getElementById('eventTitleInput').value = event.title || '';
+    document.getElementById('eventStartTimeInput').value = event.startTime || '09:00';
+    document.getElementById('eventEndTimeInput').value = event.endTime || '14:00';
+    document.getElementById('eventCategoryInput').value = event.category || 'Education';
+
+    const applies = event.appliesTo || event.recurringDays || [];
+    const appliesLower = (Array.isArray(applies) ? applies : [applies]).map(x => String(x).toLowerCase().replace(' ', '_'));
+
+    const workCheck = document.getElementById('eventAppliesWorking');
+    const holCheck = document.getElementById('eventAppliesHoliday');
+    if (workCheck) {
+        workCheck.checked = appliesLower.includes('working_day') || appliesLower.includes('working') || appliesLower.includes('both') || appliesLower.includes('everyday');
+    }
+    if (holCheck) {
+        holCheck.checked = appliesLower.includes('holiday') || appliesLower.includes('both') || appliesLower.includes('everyday');
+    }
+
+    if (workCheck && holCheck && !workCheck.checked && !holCheck.checked) {
+        workCheck.checked = true;
+    }
+
+    const titleEl = document.getElementById('eventModalTitle');
+    if (titleEl) {
+        titleEl.innerHTML = `<i class="fa-solid fa-pen-to-square me-2 text-primary"></i> Edit Fixed Event`;
+    }
+
     openModal('eventModal');
 }
 
 async function saveFixedEvent() {
+    const eventId = document.getElementById('eventIdInput')?.value;
     const title = document.getElementById('eventTitleInput').value.trim();
     const startTime = document.getElementById('eventStartTimeInput').value;
     const endTime = document.getElementById('eventEndTimeInput').value;
@@ -2026,26 +2078,47 @@ async function saveFixedEvent() {
         return;
     }
 
+    if (startTime >= endTime) {
+        showToast("End time must be later than start time", "warning");
+        return;
+    }
+
     if (appliesTo.length === 0) {
         showToast("Please select whether this event applies to Working Days, Holidays, or Both", "warning");
         return;
     }
 
+    const payload = {
+        title,
+        startTime,
+        endTime,
+        category,
+        appliesTo,
+        recurringDays: appliesTo
+    };
+
     try {
-        const res = await fetch('/api/fixed-events', {
-            method: 'POST',
+        const url = eventId ? `/api/fixed-events/${eventId}` : '/api/fixed-events';
+        const method = eventId ? 'PUT' : 'POST';
+
+        const res = await fetch(url, {
+            method: method,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title, startTime, endTime, category, appliesTo, recurringDays: appliesTo })
+            body: JSON.stringify(payload)
         });
-        if (res.ok) {
-            showToast("Fixed event added!", "success");
-            closeModal('eventModal');
-            await loadAllData();
-            renderFixedEventsTable();
-            await triggerTimetableGeneration();
+
+        if (!res.ok) {
+            const errData = await res.json();
+            throw new Error(errData.error || "Failed to save event");
         }
+
+        showToast(eventId ? "Fixed event updated successfully!" : "Fixed event added successfully!", "success");
+        closeModal('eventModal');
+        await loadAllData();
+        renderFixedEventsTable();
+        await triggerTimetableGeneration();
     } catch (err) {
-        showToast("Error saving event", "danger");
+        showToast(err.message || "Error saving event", "danger");
     }
 }
 
@@ -2065,6 +2138,82 @@ async function deleteFixedEvent(id) {
 }
 
 // --- AVAILABILITY MANAGEMENT (Today, Working Day, Holiday) ---
+function formatSlotsDuration(slots) {
+    let totalMins = 0;
+    (slots || []).forEach(s => {
+        if (s.start && s.end) {
+            const [sh, sm] = s.start.split(':').map(Number);
+            const [eh, em] = s.end.split(':').map(Number);
+            const dur = (eh * 60 + em) - (sh * 60 + sm);
+            if (dur > 0) totalMins += dur;
+        }
+    });
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    if (h === 0 && m === 0) return '0 hrs (Off)';
+    return m > 0 ? `${h}h ${m}m` : `${h} hrs`;
+}
+
+function updateProfileSlotSummary(safeId) {
+    const container = document.getElementById(`availSlots_${safeId}`);
+    const summaryEl = document.getElementById(`summary_${safeId}`);
+    if (!container || !summaryEl) return;
+    const slots = [];
+    container.querySelectorAll('.avail-slot-row').forEach(r => {
+        const st = r.querySelector('.slot-start')?.value;
+        const et = r.querySelector('.slot-end')?.value;
+        if (st && et) slots.push({ start: st, end: et });
+    });
+    const iconColor = safeId === 'Working_Day' ? 'text-primary' : 'text-warning';
+    summaryEl.innerHTML = `<i class="fa-solid fa-clock ${iconColor} me-1"></i> Total: <strong class="text-dark">${formatSlotsDuration(slots)}</strong>`;
+}
+
+function extractAndValidateSlots(containerId, profileName) {
+    const container = document.getElementById(containerId);
+    if (!container) return { valid: false, error: `Container for ${profileName} not found`, slots: [] };
+
+    const rows = container.querySelectorAll('.avail-slot-row');
+    const slots = [];
+
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const startInput = row.querySelector('.slot-start');
+        const endInput = row.querySelector('.slot-end');
+        if (!startInput || !endInput) continue;
+
+        const st = startInput.value.trim();
+        const et = endInput.value.trim();
+
+        // Clear previous error styles
+        startInput.classList.remove('is-invalid', 'border-danger');
+        endInput.classList.remove('is-invalid', 'border-danger');
+
+        if (!st || !et) {
+            if (!st) startInput.classList.add('is-invalid', 'border-danger');
+            if (!et) endInput.classList.add('is-invalid', 'border-danger');
+            return {
+                valid: false,
+                error: `Please complete both start and end time for slot #${i + 1} in ${profileName}`,
+                slots: []
+            };
+        }
+
+        if (et <= st) {
+            endInput.classList.add('is-invalid', 'border-danger');
+            return {
+                valid: false,
+                error: `Invalid time in ${profileName} (Slot #${i + 1}): End time (${et}) must be later than start time (${st})`,
+                slots: []
+            };
+        }
+
+        slots.push({ start: st, end: et });
+    }
+
+    slots.sort((a, b) => a.start.localeCompare(b.start));
+    return { valid: true, error: null, slots };
+}
+
 function renderAvailabilitySettings() {
     const container = document.getElementById('availabilityDaysContainer');
     if (!container) return;
@@ -2082,8 +2231,8 @@ function renderAvailabilitySettings() {
         { start: "15:00", end: "18:00" }
     ];
 
-    const workingSlots = availMap["Working Day"] || availMap["Additional Working Day"] || defaultWorkingSlots;
-    const holidaySlots = availMap["Holiday"] || availMap["Additional Holiday"] || defaultHolidaySlots;
+    const workingSlots = availMap["Working Day"] !== undefined ? availMap["Working Day"] : (availMap["Additional Working Day"] !== undefined ? availMap["Additional Working Day"] : defaultWorkingSlots);
+    const holidaySlots = availMap["Holiday"] !== undefined ? availMap["Holiday"] : (availMap["Additional Holiday"] !== undefined ? availMap["Additional Holiday"] : defaultHolidaySlots);
 
     // ── 1. TODAY'S AVAILABILITY CARD (Today Only) ───────────────────
     const now = new Date();
@@ -2137,7 +2286,11 @@ function renderAvailabilitySettings() {
                 </div>
                 <div class="card-body p-3">
                     <div id="availSlots_Today" class="row g-2">
-                        ${todaySlots.map(s => `
+                        ${todaySlots.length === 0 ? `
+                            <div class="col-12 text-center text-muted small py-3 no-slots-placeholder">
+                                <i class="fa-solid fa-bed me-1 text-secondary"></i> No slots configured for today (Full Day Off). Click <strong>+ Add Slot</strong> to open study/work hours.
+                            </div>
+                        ` : todaySlots.map(s => `
                             <div class="col-md-6 col-lg-4 avail-slot-row">
                                 <div class="d-flex align-items-center gap-2 p-2 bg-white border rounded-3 shadow-2xs">
                                     <input type="time" class="form-control form-control-sm slot-start fw-bold" value="${s.start}">
@@ -2156,7 +2309,7 @@ function renderAvailabilitySettings() {
                     <div class="d-flex align-items-center gap-2">
                         ${isTodayOverridden ? `
                             <button class="btn btn-sm btn-outline-secondary rounded-pill fw-bold" onclick="resetTodayAvailability()">
-                                <i class="fa-solid fa-rotate-left me-1"></i> Reset to Default ${isTodayWorking ? 'Working Day' : 'Holiday'} Hours
+                                <i class="fa-solid fa-rotate-left me-1"></i> Reset to Standard Profile
                             </button>
                         ` : ''}
                         <button class="btn btn-sm btn-primary rounded-pill fw-bold px-3 shadow-sm" onclick="saveTodayAvailability()">
@@ -2169,9 +2322,10 @@ function renderAvailabilitySettings() {
     `;
 
     // ── 2. WORKING DAY & HOLIDAY CARDS ──────────────────────────────
+    const workingDurationStr = formatSlotsDuration(workingSlots);
     const workingDayCardHtml = `
         <div class="col-md-6">
-            <div class="card border-0 shadow-sm h-100 border-start border-4 border-primary">
+            <div class="card border-0 shadow-sm h-100 border-start border-4 border-primary d-flex flex-column">
                 <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center">
                     <div>
                         <div class="d-flex align-items-center gap-2">
@@ -2184,23 +2338,36 @@ function renderAvailabilitySettings() {
                         <i class="fa-solid fa-plus me-1"></i> Add Slot
                     </button>
                 </div>
-                <div class="card-body p-3" id="availSlots_Working_Day">
-                    ${workingSlots.map(s => `
+                <div class="card-body p-3 flex-grow-1" id="availSlots_Working_Day">
+                    ${workingSlots.length === 0 ? `
+                        <div class="text-center text-muted small py-3 no-slots-placeholder">
+                            <i class="fa-solid fa-bed me-1 text-secondary"></i> No slots configured (Full Day Off). Click <strong>+ Add Slot</strong> to add hours.
+                        </div>
+                    ` : workingSlots.map(s => `
                         <div class="d-flex align-items-center gap-2 mb-2 avail-slot-row">
-                            <input type="time" class="form-control form-control-sm slot-start fw-bold" value="${s.start}">
+                            <input type="time" class="form-control form-control-sm slot-start fw-bold" value="${s.start}" onchange="updateProfileSlotSummary('Working_Day')">
                             <span class="small text-muted fw-semibold">to</span>
-                            <input type="time" class="form-control form-control-sm slot-end fw-bold" value="${s.end}">
-                            <button class="btn btn-sm btn-outline-danger" onclick="this.closest('.avail-slot-row').remove()"><i class="fa-solid fa-xmark"></i></button>
+                            <input type="time" class="form-control form-control-sm slot-end fw-bold" value="${s.end}" onchange="updateProfileSlotSummary('Working_Day')">
+                            <button class="btn btn-sm btn-outline-danger" onclick="this.closest('.avail-slot-row').remove(); updateProfileSlotSummary('Working_Day');" title="Remove slot"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                     `).join('')}
+                </div>
+                <div class="card-footer bg-white border-0 py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 border-top">
+                    <span class="small text-muted" id="summary_Working_Day">
+                        <i class="fa-solid fa-clock text-primary me-1"></i> Total: <strong class="text-dark">${workingDurationStr}</strong>
+                    </span>
+                    <button class="btn btn-sm btn-primary rounded-pill fw-bold px-3 shadow-sm" onclick="saveProfileAvailability('Working Day')">
+                        <i class="fa-solid fa-floppy-disk me-1"></i> Save Working Day Hours
+                    </button>
                 </div>
             </div>
         </div>
     `;
 
+    const holidayDurationStr = formatSlotsDuration(holidaySlots);
     const holidayCardHtml = `
         <div class="col-md-6">
-            <div class="card border-0 shadow-sm h-100 border-start border-4 border-warning">
+            <div class="card border-0 shadow-sm h-100 border-start border-4 border-warning d-flex flex-column">
                 <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center">
                     <div>
                         <div class="d-flex align-items-center gap-2">
@@ -2213,15 +2380,27 @@ function renderAvailabilitySettings() {
                         <i class="fa-solid fa-plus me-1"></i> Add Slot
                     </button>
                 </div>
-                <div class="card-body p-3" id="availSlots_Holiday">
-                    ${holidaySlots.map(s => `
+                <div class="card-body p-3 flex-grow-1" id="availSlots_Holiday">
+                    ${holidaySlots.length === 0 ? `
+                        <div class="text-center text-muted small py-3 no-slots-placeholder">
+                            <i class="fa-solid fa-bed me-1 text-secondary"></i> No slots configured (Full Day Off). Click <strong>+ Add Slot</strong> to add hours.
+                        </div>
+                    ` : holidaySlots.map(s => `
                         <div class="d-flex align-items-center gap-2 mb-2 avail-slot-row">
-                            <input type="time" class="form-control form-control-sm slot-start fw-bold" value="${s.start}">
+                            <input type="time" class="form-control form-control-sm slot-start fw-bold" value="${s.start}" onchange="updateProfileSlotSummary('Holiday')">
                             <span class="small text-muted fw-semibold">to</span>
-                            <input type="time" class="form-control form-control-sm slot-end fw-bold" value="${s.end}">
-                            <button class="btn btn-sm btn-outline-danger" onclick="this.closest('.avail-slot-row').remove()"><i class="fa-solid fa-xmark"></i></button>
+                            <input type="time" class="form-control form-control-sm slot-end fw-bold" value="${s.end}" onchange="updateProfileSlotSummary('Holiday')">
+                            <button class="btn btn-sm btn-outline-danger" onclick="this.closest('.avail-slot-row').remove(); updateProfileSlotSummary('Holiday');" title="Remove slot"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                     `).join('')}
+                </div>
+                <div class="card-footer bg-white border-0 py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 border-top">
+                    <span class="small text-muted" id="summary_Holiday">
+                        <i class="fa-solid fa-clock text-warning me-1"></i> Total: <strong class="text-dark">${holidayDurationStr}</strong>
+                    </span>
+                    <button class="btn btn-sm btn-warning text-dark rounded-pill fw-bold px-3 shadow-sm" onclick="saveProfileAvailability('Holiday')">
+                        <i class="fa-solid fa-floppy-disk me-1"></i> Save Holiday Hours
+                    </button>
                 </div>
             </div>
         </div>
@@ -2229,9 +2408,14 @@ function renderAvailabilitySettings() {
 
     container.innerHTML = `
         ${todayCardHtml}
-        <div class="col-12 mb-1 mt-3">
-            <h5 class="fw-bold text-dark mb-1"><i class="fa-solid fa-calendar-check me-2 text-primary"></i> General Day Schedules</h5>
-            <p class="text-muted small mb-0">Whenever a day is marked as <strong>Working</strong>, it follows <em>Working Day</em> hours. Whenever marked as a <strong>Holiday</strong>, it follows <em>Holiday</em> hours.</p>
+        <div class="col-12 mb-1 mt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="fw-bold text-dark mb-1"><i class="fa-solid fa-calendar-check me-2 text-primary"></i> General Day Schedules</h5>
+                <p class="text-muted small mb-0">Whenever a day is marked as <strong>Working</strong>, it follows <em>Working Day</em> hours. Whenever marked as a <strong>Holiday</strong>, it follows <em>Holiday</em> hours.</p>
+            </div>
+            <button class="btn btn-sm btn-success rounded-pill fw-bold px-3 shadow-sm" onclick="saveAvailabilitySettings()">
+                <i class="fa-solid fa-floppy-disk me-1"></i> Save All General Schedules
+            </button>
         </div>
         ${workingDayCardHtml}
         ${holidayCardHtml}
@@ -2241,6 +2425,9 @@ function renderAvailabilitySettings() {
 function addTodayAvailabilitySlotRow() {
     const container = document.getElementById('availSlots_Today');
     if (!container) return;
+    const placeholder = container.querySelector('.no-slots-placeholder');
+    if (placeholder) placeholder.remove();
+
     const div = document.createElement('div');
     div.className = 'col-md-6 col-lg-4 avail-slot-row';
     div.innerHTML = `
@@ -2255,14 +2442,40 @@ function addTodayAvailabilitySlotRow() {
 
 async function saveTodayAvailability() {
     const container = document.getElementById('availSlots_Today');
+    if (!container) return;
+
+    const rows = container.querySelectorAll('.avail-slot-row');
     const slots = [];
-    if (container) {
-        container.querySelectorAll('.avail-slot-row').forEach(row => {
-            const st = row.querySelector('.slot-start').value;
-            const et = row.querySelector('.slot-end').value;
-            if (st && et && et > st) slots.push({ start: st, end: et });
-        });
+
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const startInput = row.querySelector('.slot-start');
+        const endInput = row.querySelector('.slot-end');
+        if (!startInput || !endInput) continue;
+
+        const st = startInput.value.trim();
+        const et = endInput.value.trim();
+
+        startInput.classList.remove('is-invalid', 'border-danger');
+        endInput.classList.remove('is-invalid', 'border-danger');
+
+        if (!st || !et) {
+            if (!st) startInput.classList.add('is-invalid', 'border-danger');
+            if (!et) endInput.classList.add('is-invalid', 'border-danger');
+            showToast(`Please complete both start and end time for slot #${i + 1} in Today's Hours`, "warning");
+            return;
+        }
+
+        if (et <= st) {
+            endInput.classList.add('is-invalid', 'border-danger');
+            showToast(`Invalid time in Today's Hours (Slot #${i + 1}): End time (${et}) must be later than start time (${st})`, "warning");
+            return;
+        }
+
+        slots.push({ start: st, end: et });
     }
+
+    slots.sort((a, b) => a.start.localeCompare(b.start));
     const todayStr = getLocalDateString(new Date());
 
     try {
@@ -2272,8 +2485,10 @@ async function saveTodayAvailability() {
             body: JSON.stringify({ date: todayStr, slots })
         });
         if (res.ok) {
-            showToast(`Today's hours saved (${slots.length} slots)! Tomorrow and onwards will follow standard schedule. 🎉`, "success");
+            const durStr = formatSlotsDuration(slots);
+            showToast(`Today's hours saved (${slots.length} slots, ${durStr})! Tomorrow and onwards will follow standard schedule. 🎉`, "success");
             await loadAllData();
+            renderAvailabilitySettings();
             await triggerTimetableGeneration();
         } else {
             showToast("Failed to save today's hours", "danger");
@@ -2292,6 +2507,7 @@ async function resetTodayAvailability() {
         if (res.ok) {
             showToast("Today's hours reset to standard default schedule! 🔄", "info");
             await loadAllData();
+            renderAvailabilitySettings();
             await triggerTimetableGeneration();
         } else {
             showToast("Failed to reset today's hours", "danger");
@@ -2305,33 +2521,31 @@ function addAvailabilitySlotRow(profile) {
     const safeId = profile.replace(/\s+/g, '_');
     const container = document.getElementById(`availSlots_${safeId}`);
     if (!container) return;
+
+    const placeholder = container.querySelector('.no-slots-placeholder');
+    if (placeholder) placeholder.remove();
+
     const div = document.createElement('div');
     div.className = 'd-flex align-items-center gap-2 mb-2 avail-slot-row';
     div.innerHTML = `
-        <input type="time" class="form-control form-control-sm slot-start fw-bold" value="18:00">
+        <input type="time" class="form-control form-control-sm slot-start fw-bold" value="18:00" onchange="updateProfileSlotSummary('${safeId}')">
         <span class="small text-muted fw-semibold">to</span>
-        <input type="time" class="form-control form-control-sm slot-end fw-bold" value="20:00">
-        <button class="btn btn-sm btn-outline-danger" onclick="this.closest('.avail-slot-row').remove()"><i class="fa-solid fa-xmark"></i></button>`;
+        <input type="time" class="form-control form-control-sm slot-end fw-bold" value="20:00" onchange="updateProfileSlotSummary('${safeId}')">
+        <button class="btn btn-sm btn-outline-danger" onclick="this.closest('.avail-slot-row').remove(); updateProfileSlotSummary('${safeId}');" title="Remove slot"><i class="fa-solid fa-xmark"></i></button>`;
     container.appendChild(div);
+    updateProfileSlotSummary(safeId);
 }
 
-async function saveAvailabilitySettings() {
-    const profiles = ["Working Day", "Holiday"];
-    const payload = [];
+async function saveProfileAvailability(profileName) {
+    const safeId = profileName.replace(/\s+/g, '_');
+    const result = extractAndValidateSlots(`availSlots_${safeId}`, profileName);
+    if (!result.valid) {
+        showToast(result.error, "warning");
+        return;
+    }
 
-    profiles.forEach(day => {
-        const safeId = day.replace(/\s+/g, '_');
-        const container = document.getElementById(`availSlots_${safeId}`);
-        const slots = [];
-        if (container) {
-            container.querySelectorAll('.avail-slot-row').forEach(row => {
-                const st = row.querySelector('.slot-start').value;
-                const et = row.querySelector('.slot-end').value;
-                if (st && et && et > st) slots.push({ start: st, end: et });
-            });
-        }
-        payload.push({ day, slots });
-    });
+    const payload = [{ day: profileName, slots: result.slots }];
+    const totalDurationStr = formatSlotsDuration(result.slots);
 
     try {
         const res = await fetch('/api/availability', {
@@ -2339,15 +2553,57 @@ async function saveAvailabilitySettings() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
-        if (res.ok) {
-            showToast("Working Day and Holiday hours saved successfully! Updating timetable...", "success");
-            await loadAllData();
-            await triggerTimetableGeneration();
-        } else {
-            showToast("Failed to save availability", "danger");
+
+        if (!res.ok) {
+            const errData = await res.json();
+            throw new Error(errData.error || "Failed to save availability");
         }
+
+        showToast(`✅ ${profileName} hours saved successfully (${result.slots.length} slots, ${totalDurationStr})! Timetable updated.`, "success");
+        await loadAllData();
+        renderAvailabilitySettings();
+        await triggerTimetableGeneration();
     } catch (err) {
-        showToast("Error saving availability", "danger");
+        showToast(err.message || "Error saving availability profile", "danger");
+    }
+}
+
+async function saveAvailabilitySettings() {
+    const workingResult = extractAndValidateSlots('availSlots_Working_Day', 'Working Day Hours');
+    if (!workingResult.valid) {
+        showToast(workingResult.error, "warning");
+        return;
+    }
+
+    const holidayResult = extractAndValidateSlots('availSlots_Holiday', 'Holiday Hours');
+    if (!holidayResult.valid) {
+        showToast(holidayResult.error, "warning");
+        return;
+    }
+
+    const payload = [
+        { day: 'Working Day', slots: workingResult.slots },
+        { day: 'Holiday', slots: holidayResult.slots }
+    ];
+
+    try {
+        const res = await fetch('/api/availability', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+            const errData = await res.json();
+            throw new Error(errData.error || "Failed to save availability");
+        }
+
+        showToast("✅ Working Day & Holiday availability profiles saved successfully! Timetable updated.", "success");
+        await loadAllData();
+        renderAvailabilitySettings();
+        await triggerTimetableGeneration();
+    } catch (err) {
+        showToast(err.message || "Error saving availability", "danger");
     }
 }
 
@@ -2558,12 +2814,16 @@ window.submitOverdueReschedule = submitOverdueReschedule;
 
 // Fixed Events
 window.openAddEventModal = openAddEventModal;
+window.openEditEventModal = openEditEventModal;
+window.setEventPresetApplies = setEventPresetApplies;
 window.saveFixedEvent = saveFixedEvent;
 window.deleteFixedEvent = deleteFixedEvent;
 
 // Availability
 window.renderAvailabilitySettings = renderAvailabilitySettings;
 window.saveAvailabilitySettings = saveAvailabilitySettings;
+window.saveProfileAvailability = saveProfileAvailability;
+window.updateProfileSlotSummary = updateProfileSlotSummary;
 window.addAvailabilitySlotRow = addAvailabilitySlotRow;
 window.addTodayAvailabilitySlotRow = addTodayAvailabilitySlotRow;
 window.saveTodayAvailability = saveTodayAvailability;

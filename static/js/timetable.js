@@ -238,8 +238,8 @@ function renderMatrixTimetable() {
         { start: "15:00", end: "18:00" }
     ];
 
-    const workingSlots = availMap["Working Day"] || availMap["Additional Working Day"] || defaultWorkingSlots;
-    const holidaySlots = availMap["Holiday"] || availMap["Additional Holiday"] || defaultHolidaySlots;
+    const workingSlots = availMap["Working Day"] !== undefined ? availMap["Working Day"] : (availMap["Additional Working Day"] !== undefined ? availMap["Additional Working Day"] : defaultWorkingSlots);
+    const holidaySlots = availMap["Holiday"] !== undefined ? availMap["Holiday"] : (availMap["Additional Holiday"] !== undefined ? availMap["Additional Holiday"] : defaultHolidaySlots);
 
     // Helper to evaluate whether a day is working day or holiday
     function getDayProfile(dateStr, dayFull) {
@@ -436,11 +436,12 @@ function renderMatrixTimetable() {
 
             if (block.type === 'fixed_event') {
                 const ev = block.event;
+                const evId = ev ? (ev.id || ev._id || '') : '';
                 return `
                     <td ${colspanAttr} style="padding: 0.35rem;">
                         <div class="matrix-cell-card cell-style-unavailable w-100 h-100"
-                             onclick="showFixedEventInfo('${ev.title}', '${ev.startTime} – ${ev.endTime}', '${ev.category || 'Fixed Event'}')"
-                             title="🔒 Unavailable (Fixed Event: ${ev.title}) — Click for details"
+                             onclick="showFixedEventInfo('${ev.title}', '${ev.startTime} – ${ev.endTime}', '${ev.category || 'Fixed Event'}', '${evId}')"
+                             title="🔒 Fixed Event: ${ev.title} (${ev.startTime} – ${ev.endTime}) — Click to edit"
                              style="cursor: pointer;">
                             <span class="cell-time-label" style="opacity: 0.7;">${ev.startTime} – ${ev.endTime}</span>
                             <span class="text-muted fw-bold" style="font-size: 0.68rem;"><i class="fa-solid fa-lock me-1"></i>Unavailable (${ev.title})</span>
@@ -512,8 +513,22 @@ function renderMatrixTimetable() {
 
 
 
-function showFixedEventInfo(title, timeWindow, category) {
-    showToast(`🔒 Fixed Event: ${title} (${timeWindow}) [${category}] - Cannot be moved.`, 'info');
+function showFixedEventInfo(title, timeWindow, category, eventId) {
+    if (eventId && typeof openEditEventModal === 'function') {
+        openEditEventModal(eventId);
+    } else if (state.fixedEvents && state.fixedEvents.length > 0) {
+        const found = state.fixedEvents.find(e => e.title === title || (e.title && e.title.toLowerCase() === title.toLowerCase()));
+        if (found) {
+            const foundId = found.id || found._id;
+            if (foundId && typeof openEditEventModal === 'function') {
+                openEditEventModal(foundId);
+                return;
+            }
+        }
+        showToast(`🔒 Fixed Event: ${title} (${timeWindow}) [${category}]`, 'info');
+    } else {
+        showToast(`🔒 Fixed Event: ${title} (${timeWindow}) [${category}]`, 'info');
+    }
 }
 
 // --- 2. DAILY TIMELINE GRID RENDERER ---
@@ -590,8 +605,8 @@ function renderTimetableGrid() {
         { start: "09:00", end: "13:00" },
         { start: "15:00", end: "18:00" }
     ];
-    const workingSlots = availMap["Working Day"] || availMap["Additional Working Day"] || defaultWorkingSlots;
-    const holidaySlots = availMap["Holiday"] || availMap["Additional Holiday"] || defaultHolidaySlots;
+    const workingSlots = availMap["Working Day"] !== undefined ? availMap["Working Day"] : (availMap["Additional Working Day"] !== undefined ? availMap["Additional Working Day"] : defaultWorkingSlots);
+    const holidaySlots = availMap["Holiday"] !== undefined ? availMap["Holiday"] : (availMap["Additional Holiday"] !== undefined ? availMap["Additional Holiday"] : defaultHolidaySlots);
 
     let availSlots = [];
     if (dateOverride && dateOverride.slots) {
