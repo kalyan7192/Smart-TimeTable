@@ -141,5 +141,62 @@ class TestFullApplicationSuite(unittest.TestCase):
         gen_res = self.app.post('/api/generate-timetable', data=json.dumps({"startDate": self.today, "days": 7}), content_type='application/json')
         self.assertEqual(gen_res.status_code, 200)
 
+    def test_08_recurring_tasks_full_integration(self):
+        """Test creating, updating, and generating schedule for recurring tasks (day-based and month-date based)."""
+        # 1. Weekly recurring on Saturday & Monday
+        sat_mon_task = {
+            "title": "Weekend & Monday Sync",
+            "category": "Work",
+            "priority": "high",
+            "estimatedDuration": 60,
+            "allowSplit": True,
+            "isRecurring": True,
+            "recurringType": "weekly_days",
+            "recurringDays": ["Saturday", "Monday"]
+        }
+        res1 = self.app.post('/api/tasks', data=json.dumps(sat_mon_task), content_type='application/json')
+        self.assertEqual(res1.status_code, 201)
+        task1_id = json.loads(res1.data)["id"]
+
+        # 2. Monthly recurring on 15th
+        month_task = {
+            "title": "Mid-Month Budget Review",
+            "category": "Personal",
+            "priority": "medium",
+            "estimatedDuration": 45,
+            "allowSplit": False,
+            "isRecurring": True,
+            "recurringType": "monthly_date",
+            "recurringMonthDay": 15,
+            "specificTiming": True,
+            "specificStartTime": "10:00"
+        }
+        res2 = self.app.post('/api/tasks', data=json.dumps(month_task), content_type='application/json')
+        self.assertEqual(res2.status_code, 201)
+        task2_id = json.loads(res2.data)["id"]
+
+        # 3. Generate Timetable over 30 days
+        gen_res = self.app.post('/api/generate-timetable', data=json.dumps({"startDate": "2026-08-01", "days": 30}), content_type='application/json')
+        self.assertEqual(gen_res.status_code, 200)
+        gen_data = json.loads(gen_res.data)
+        
+        # Check timetable contains recurring tasks
+        t1_sched = [s for s in gen_data.get("timetable", []) if s.get("taskId") == task1_id]
+        self.assertGreater(len(t1_sched), 0)
+        for s in t1_sched:
+            self.assertTrue(s.get("isRecurring"))
+            self.assertEqual(s.get("recurringType"), "weekly_days")
+
+        t2_sched = [s for s in gen_data.get("timetable", []) if s.get("taskId") == task2_id]
+        self.assertGreater(len(t2_sched), 0)
+        for s in t2_sched:
+            self.assertTrue(s.get("isRecurring"))
+            self.assertEqual(s.get("date"), "2026-08-15")
+            self.assertEqual(s.get("startTime"), "10:00")
+
+        # Cleanup test tasks
+        self.app.delete(f'/api/tasks/{task1_id}')
+        self.app.delete(f'/api/tasks/{task2_id}')
+
 if __name__ == '__main__':
     unittest.main()

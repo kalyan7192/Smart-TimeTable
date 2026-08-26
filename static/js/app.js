@@ -1106,9 +1106,12 @@ function openTaskDetailModal(taskId, itemData = null) {
 
     document.getElementById('detailCategoryBadge').textContent = cat;
     document.getElementById('detailTitle').textContent = title;
-    document.getElementById('detailTimeBadge').innerHTML = `<i class="fa-solid fa-clock me-1 text-primary"></i> ${timeStr}`;
-    document.getElementById('detailDateBadge').textContent = `Date / Due: ${formatDateDisplay(dateStr)}`;
-    document.getElementById('detailDescription').textContent = desc;
+    if (task?.isRecurring || itemData?.isRecurring) {
+        const rLabel = itemData?.recurrenceLabel || getTaskRecurrenceLabel(task) || 'Recurring';
+        document.getElementById('detailDateBadge').innerHTML = `<i class="fa-solid fa-arrows-rotate me-1 text-info"></i> ${rLabel} &bull; ${formatDateDisplay(dateStr)}`;
+    } else {
+        document.getElementById('detailDateBadge').textContent = `Date / Due: ${formatDateDisplay(dateStr)}`;
+    }
 
     const prioBadge = document.getElementById('detailPriorityBadge');
     prioBadge.className = `badge fs-7 px-3 py-2 rounded-pill bg-${prio === 'high' ? 'danger' : prio === 'medium' ? 'warning text-dark' : 'success'} text-capitalize`;
@@ -1322,8 +1325,6 @@ async function submitPopupReschedule(taskId) {
             const modalEl = document.getElementById('taskDetailModal');
             closeModal(modalEl.id);
             await loadAllData();
-            if (state.currentTab === 'timetable') renderMatrixTimetable();
-            else switchToTab('timetable');
         }
     } catch (err) {
         showToast("Error rescheduling task", "danger");
@@ -1374,6 +1375,8 @@ function renderTasksView() {
         filtered = filtered.filter(t => (t.priority || '').toLowerCase() === 'medium');
     } else if (filter === 'low') {
         filtered = filtered.filter(t => (t.priority || '').toLowerCase() === 'low');
+    } else if (filter === 'recurring') {
+        filtered = filtered.filter(t => Boolean(t.isRecurring));
     } else if (filter === 'pending') {
         filtered = filtered.filter(t => !t.completed);
     } else if (filter === 'completed') {
@@ -1409,6 +1412,24 @@ function renderTasksView() {
             autoCleanBadge = `<span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" style="font-size: 0.72rem;" title="100% completed tasks are automatically deleted after 72 hours"><i class="fa-solid fa-clock-rotate-left me-1"></i> Auto-cleans in ${remainingHours}h</span>`;
         }
 
+        let recurringBadge = '';
+        if (t.isRecurring) {
+            const rType = t.recurringType || (t.recurrence && t.recurrence.type) || 'weekly_days';
+            let rLabel = 'Recurring';
+            if (rType === 'daily') {
+                rLabel = 'Daily (Everyday)';
+            } else if (rType === 'monthly_date') {
+                const md = parseInt(t.recurringMonthDay || (t.recurrence && t.recurrence.monthDay) || 1);
+                const suffix = (md >= 11 && md <= 13) ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'})[md % 10] || 'th';
+                rLabel = `Monthly: ${md}${suffix}`;
+            } else {
+                const rDays = t.recurringDays || (t.recurrence && t.recurrence.daysOfWeek) || [];
+                const shortList = (Array.isArray(rDays) ? rDays : [rDays]).map(d => String(d).substring(0, 3));
+                rLabel = shortList.length > 0 ? `Every ${shortList.join(', ')}` : 'Weekly';
+            }
+            recurringBadge = `<span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill font-monospace" title="Repeats based on recurrence pattern"><i class="fa-solid fa-arrows-rotate me-1 text-info"></i> ${rLabel}</span>`;
+        }
+
         return `
             <div class="col-md-6 col-lg-4">
                 <div class="card border-0 shadow-sm h-100 task-card priority-${t.priority}">
@@ -1435,12 +1456,18 @@ function renderTasksView() {
                                 <span class="badge bg-light text-dark border">
                                     <i class="fa-solid fa-clock me-1"></i> ${t.estimatedDuration} mins
                                 </span>
+                                ${t.isRecurring ? recurringBadge : `
                                 <span class="badge bg-light text-dark border">
                                     ${t.deadline ? `<i class="fa-solid fa-calendar me-1 text-primary"></i> Due ${formatDateDisplay(t.deadline)}` : `<i class="fa-solid fa-infinity me-1 text-muted"></i> No Deadline`}
-                                </span>
-                                ${(t.specificTiming && t.specificDate && t.specificStartTime) ? `
+                                </span>`}
+                                ${(t.specificTiming && t.specificDate && t.specificStartTime && !t.isRecurring) ? `
                                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill font-monospace" title="Locked to exact date & time">
                                         <i class="fa-solid fa-thumbtack me-1 text-danger"></i> Pinned: ${formatDateDisplay(t.specificDate)} ${t.specificStartTime}
+                                    </span>
+                                ` : ''}
+                                ${(t.specificTiming && t.specificStartTime && t.isRecurring) ? `
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill font-monospace" title="Locked to exact time">
+                                        <i class="fa-solid fa-thumbtack me-1 text-danger"></i> At: ${t.specificStartTime}
                                     </span>
                                 ` : ''}
                             </div>
@@ -1490,6 +1517,81 @@ function renderTasksView() {
 }
 
 
+function getTaskRecurrenceLabel(task) {
+    if (!task || !task.isRecurring) return '';
+    const rType = task.recurringType || (task.recurrence && task.recurrence.type) || 'weekly_days';
+    if (rType === 'daily') return 'Daily (Everyday)';
+    if (rType === 'monthly_date') {
+        const md = parseInt(task.recurringMonthDay || (task.recurrence && task.recurrence.monthDay) || 1);
+        const suffix = (md >= 11 && md <= 13) ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'})[md % 10] || 'th';
+        return `Every month on ${md}${suffix}`;
+    }
+    const rDays = task.recurringDays || (task.recurrence && task.recurrence.daysOfWeek) || [];
+    const shortList = (Array.isArray(rDays) ? rDays : [rDays]).map(d => String(d).substring(0, 3));
+    return shortList.length > 0 ? `Every ${shortList.join(', ')}` : 'Weekly Recurring';
+}
+
+function toggleTaskRecurring(isRecurring) {
+    const fields = document.getElementById('taskRecurringFields');
+    const switchEl = document.getElementById('taskRecurringSwitch');
+    const specificDateWrapper = document.getElementById('taskSpecificDateFieldWrapper');
+
+    if (switchEl) switchEl.checked = isRecurring;
+    if (fields) {
+        fields.style.display = isRecurring ? 'flex' : 'none';
+    }
+    
+    if (isRecurring) {
+        const recType = document.getElementById('taskRecurrenceType')?.value || 'weekly_days';
+        onRecurrenceTypeChange(recType);
+        if (specificDateWrapper) {
+            specificDateWrapper.style.display = 'none';
+        }
+    } else {
+        if (specificDateWrapper) {
+            specificDateWrapper.style.display = 'block';
+        }
+    }
+}
+
+function onRecurrenceTypeChange(type) {
+    const daysSection = document.getElementById('recurringDaysOfWeekSection');
+    const monthSection = document.getElementById('recurringMonthDaySection');
+
+    if (type === 'weekly_days') {
+        if (daysSection) daysSection.style.display = 'block';
+        if (monthSection) monthSection.style.display = 'none';
+    } else if (type === 'monthly_date') {
+        if (daysSection) daysSection.style.display = 'none';
+        if (monthSection) monthSection.style.display = 'block';
+    } else if (type === 'daily') {
+        if (daysSection) daysSection.style.display = 'none';
+        if (monthSection) monthSection.style.display = 'none';
+    }
+}
+
+function setRecurringDaysPreset(preset) {
+    const checkboxes = document.querySelectorAll('.recurring-day-chk');
+    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    const weekends = ['Saturday', 'Sunday'];
+    const satMon = ['Saturday', 'Monday'];
+
+    checkboxes.forEach(cb => {
+        const val = cb.value;
+        if (preset === 'all') {
+            cb.checked = true;
+        } else if (preset === 'weekdays') {
+            cb.checked = weekdays.includes(val);
+        } else if (preset === 'weekends') {
+            cb.checked = weekends.includes(val);
+        } else if (preset === 'sat_mon') {
+            cb.checked = satMon.includes(val);
+        } else {
+            cb.checked = false;
+        }
+    });
+}
+
 function toggleNoDeadline(isNoDeadline) {
     const input = document.getElementById('taskDeadlineInput');
     const checkbox = document.getElementById('taskNoDeadlineCheckbox');
@@ -1515,11 +1617,16 @@ function toggleSpecificTiming(isSpecific) {
     const switchEl = document.getElementById('taskSpecificTimingSwitch');
     const dateInput = document.getElementById('taskSpecificDateInput');
     const timeInput = document.getElementById('taskSpecificStartTimeInput');
+    const isRecurring = Boolean(document.getElementById('taskRecurringSwitch')?.checked);
+    const specificDateWrapper = document.getElementById('taskSpecificDateFieldWrapper');
 
     if (switchEl) switchEl.checked = isSpecific;
     if (fields) {
         if (isSpecific) {
             fields.style.display = 'flex';
+            if (specificDateWrapper) {
+                specificDateWrapper.style.display = isRecurring ? 'none' : 'block';
+            }
             if (dateInput && !dateInput.value) {
                 dateInput.value = state.selectedDate || getLocalDateString(new Date());
             }
@@ -1546,6 +1653,18 @@ function openAddTaskModal() {
     d.setDate(d.getDate() + 2);
     document.getElementById('taskDeadlineInput').value = getLocalDateString(d);
 
+    // Reset Recurring Controls
+    toggleTaskRecurring(false);
+    if (document.getElementById('taskRecurrenceType')) {
+        document.getElementById('taskRecurrenceType').value = 'weekly_days';
+        onRecurrenceTypeChange('weekly_days');
+    }
+    setRecurringDaysPreset('none');
+    if (document.getElementById('taskRecurringMonthDayInput')) {
+        document.getElementById('taskRecurringMonthDayInput').value = '1';
+    }
+
+    // Reset Specific Timing
     toggleSpecificTiming(false);
     const specificDateInput = document.getElementById('taskSpecificDateInput');
     if (specificDateInput) specificDateInput.value = state.selectedDate || getLocalDateString(new Date());
@@ -1574,11 +1693,40 @@ function openEditTaskModal(taskId) {
     document.getElementById('taskAllowSplitInput').checked = task.allowSplit !== false;
     document.getElementById('taskModalTitle').innerHTML = `<i class="fa-solid fa-pen-to-square me-2 text-primary"></i> Edit Task`;
 
-    const hasSpecificTiming = Boolean(task.specificTiming && task.specificDate && task.specificStartTime);
+    // Populate Recurring Controls
+    const isRecurring = Boolean(task.isRecurring);
+    toggleTaskRecurring(isRecurring);
+    if (isRecurring) {
+        const recType = task.recurringType || (task.recurrence && task.recurrence.type) || 'weekly_days';
+        if (document.getElementById('taskRecurrenceType')) {
+            document.getElementById('taskRecurrenceType').value = recType;
+            onRecurrenceTypeChange(recType);
+        }
+
+        const recDays = task.recurringDays || (task.recurrence && task.recurrence.daysOfWeek) || [];
+        const recDaysLower = (Array.isArray(recDays) ? recDays : [recDays]).map(x => String(x).toLowerCase().trim());
+        document.querySelectorAll('.recurring-day-chk').forEach(cb => {
+            const val = cb.value.toLowerCase();
+            cb.checked = recDaysLower.includes(val) || recDaysLower.includes(val.substring(0, 3));
+        });
+
+        const mDay = task.recurringMonthDay || (task.recurrence && task.recurrence.monthDay) || 1;
+        if (document.getElementById('taskRecurringMonthDayInput')) {
+            document.getElementById('taskRecurringMonthDayInput').value = mDay;
+        }
+    } else {
+        setRecurringDaysPreset('none');
+    }
+
+    const hasSpecificTiming = Boolean(task.specificTiming && (task.specificDate || isRecurring) && task.specificStartTime);
     toggleSpecificTiming(hasSpecificTiming);
     if (hasSpecificTiming) {
-        document.getElementById('taskSpecificDateInput').value = task.specificDate || '';
-        document.getElementById('taskSpecificStartTimeInput').value = task.specificStartTime || '09:00';
+        if (document.getElementById('taskSpecificDateInput')) {
+            document.getElementById('taskSpecificDateInput').value = task.specificDate || '';
+        }
+        if (document.getElementById('taskSpecificStartTimeInput')) {
+            document.getElementById('taskSpecificStartTimeInput').value = task.specificStartTime || '09:00';
+        }
     }
 
     const container = document.getElementById('subtasksContainer');
@@ -1619,21 +1767,52 @@ async function saveTask() {
     const description = document.getElementById('taskDescInput').value.trim();
     const allowSplit = document.getElementById('taskAllowSplitInput').checked;
 
+    // Recurring properties
+    const isRecurring = Boolean(document.getElementById('taskRecurringSwitch')?.checked);
+    const recurringType = document.getElementById('taskRecurrenceType')?.value || 'weekly_days';
+    
+    let recurringDays = [];
+    let recurringMonthDay = null;
+
+    if (isRecurring) {
+        if (recurringType === 'weekly_days') {
+            const checkedDays = Array.from(document.querySelectorAll('.recurring-day-chk:checked')).map(cb => cb.value);
+            if (checkedDays.length === 0) {
+                showToast("Please select at least one day of the week for recurring task", "warning");
+                return;
+            }
+            recurringDays = checkedDays;
+        } else if (recurringType === 'monthly_date') {
+            const mVal = parseInt(document.getElementById('taskRecurringMonthDayInput')?.value);
+            if (isNaN(mVal) || mVal < 1 || mVal > 31) {
+                showToast("Please enter a valid day of the month (1 - 31)", "warning");
+                return;
+            }
+            recurringMonthDay = mVal;
+        }
+    }
+
     const specificTiming = Boolean(document.getElementById('taskSpecificTimingSwitch')?.checked);
-    const specificDate = specificTiming ? (document.getElementById('taskSpecificDateInput')?.value || null) : null;
+    const specificDate = (specificTiming && !isRecurring) ? (document.getElementById('taskSpecificDateInput')?.value || null) : null;
     const specificStartTime = specificTiming ? (document.getElementById('taskSpecificStartTimeInput')?.value || null) : null;
 
     if (!title) {
         showToast("Please enter Task Title", "warning");
         return;
     }
-    if (!noDeadline && !deadline) {
+    if (!isRecurring && !noDeadline && !deadline) {
         showToast("Please enter a Deadline date or select 'No Deadline'", "warning");
         return;
     }
-    if (specificTiming && (!specificDate || !specificStartTime)) {
-        showToast("Please specify both Date and Start Time for specific timing, or turn off the switch", "warning");
-        return;
+    if (specificTiming) {
+        if (!isRecurring && !specificDate) {
+            showToast("Please specify a Date for specific timing, or turn off the switch", "warning");
+            return;
+        }
+        if (!specificStartTime) {
+            showToast("Please specify Start Time for specific timing, or turn off the switch", "warning");
+            return;
+        }
     }
 
     const subtaskRows = document.querySelectorAll('.subtask-row');
@@ -1667,6 +1846,15 @@ async function saveTask() {
         specificTiming,
         specificDate,
         specificStartTime,
+        isRecurring,
+        recurringType,
+        recurringDays,
+        recurringMonthDay,
+        recurrence: {
+            type: recurringType,
+            daysOfWeek: recurringDays,
+            monthDay: recurringMonthDay
+        },
         subtasks
     };
 
@@ -1692,7 +1880,6 @@ async function saveTask() {
         
         await loadAllData();
         await triggerTimetableGeneration();
-        switchToTab('tasks');
     } catch (err) {
         showToast(err.message || "Server connection error", "danger");
     }
@@ -2180,8 +2367,6 @@ async function triggerTimetableGeneration() {
 
         showToast("Timetable generated successfully!", "success");
         await loadAllData();
-        if (state.currentTab === 'timetable') renderMatrixTimetable();
-        else switchToTab('timetable');
     } catch (err) {
         showToast("Error generating timetable", "danger");
     }
@@ -2399,7 +2584,11 @@ window.addHoliday = addHoliday;
 window.removeHoliday = removeHoliday;
 window.renderHolidayList = renderHolidayList;
 
-// No Deadline & Specific Timing & Shortfall Handlers
+// Recurring Tasks & No Deadline & Specific Timing & Shortfall Handlers
+window.toggleTaskRecurring = toggleTaskRecurring;
+window.onRecurrenceTypeChange = onRecurrenceTypeChange;
+window.setRecurringDaysPreset = setRecurringDaysPreset;
+window.getTaskRecurrenceLabel = getTaskRecurrenceLabel;
 window.toggleNoDeadline = toggleNoDeadline;
 window.toggleSpecificTiming = toggleSpecificTiming;
 window.checkAndPromptDeadlineShortfalls = checkAndPromptDeadlineShortfalls;

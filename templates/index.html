@@ -274,6 +274,7 @@
                         <button type="button" class="btn btn-outline-danger btn-sm" data-filter="high" onclick="setTaskFilter('high')">High</button>
                         <button type="button" class="btn btn-outline-warning btn-sm" data-filter="medium" onclick="setTaskFilter('medium')">Medium</button>
                         <button type="button" class="btn btn-outline-success btn-sm" data-filter="low" onclick="setTaskFilter('low')">Low</button>
+                        <button type="button" class="btn btn-outline-info btn-sm" data-filter="recurring" onclick="setTaskFilter('recurring')"><i class="fa-solid fa-arrows-rotate me-1"></i> Recurring</button>
                         <button type="button" class="btn btn-outline-primary btn-sm" data-filter="pending" onclick="setTaskFilter('pending')">Pending</button>
                         <button type="button" class="btn btn-outline-dark btn-sm" data-filter="completed" onclick="setTaskFilter('completed')">Done</button>
                     </div>
@@ -938,6 +939,87 @@
 
                             <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="taskAllowSplitInput" checked /><label class="form-check-label small fw-semibold" for="taskAllowSplitInput">Allow task to be split across gaps</label></div></div>
                             
+                            <!-- Recurring Task Configuration (Optional) -->
+                            <div class="col-12 mt-1">
+                                <div class="card border border-info-subtle bg-light-subtle rounded-3 p-2">
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input" type="checkbox" id="taskRecurringSwitch" onchange="toggleTaskRecurring(this.checked)">
+                                        <label class="form-check-label small fw-bold text-dark" for="taskRecurringSwitch">
+                                            <i class="fa-solid fa-arrows-rotate text-info me-1"></i> Make this a Recurring Task (Repeats by Day or Month) (Optional)
+                                        </label>
+                                    </div>
+                                    <div id="taskRecurringFields" class="row g-2 mt-1" style="display: none;">
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-bold mb-1">Recurrence Pattern <span class="text-danger">*</span></label>
+                                            <select id="taskRecurrenceType" class="form-select form-select-sm" onchange="onRecurrenceTypeChange(this.value)">
+                                                <option value="weekly_days">📅 Specific Days of Week (e.g. Sat, Mon...)</option>
+                                                <option value="monthly_date">🗓️ Day of Every Month (e.g. 5th, 15th...)</option>
+                                                <option value="daily">🔄 Daily (Every Day)</option>
+                                            </select>
+                                        </div>
+
+                                        <!-- Day of Week selector (for weekly_days) -->
+                                        <div class="col-12" id="recurringDaysOfWeekSection">
+                                            <label class="form-label small fw-bold mb-1">Select Recurring Days <span class="text-danger">*</span></label>
+                                            <div class="d-flex flex-wrap gap-2 p-2 border rounded-3 bg-white mb-1" id="recurringDaysCheckboxGroup">
+                                                <div class="form-check form-check-inline me-2">
+                                                    <input class="form-check-input recurring-day-chk" type="checkbox" value="Monday" id="recDayMon">
+                                                    <label class="form-check-label small fw-semibold" for="recDayMon">Mon</label>
+                                                </div>
+                                                <div class="form-check form-check-inline me-2">
+                                                    <input class="form-check-input recurring-day-chk" type="checkbox" value="Tuesday" id="recDayTue">
+                                                    <label class="form-check-label small fw-semibold" for="recDayTue">Tue</label>
+                                                </div>
+                                                <div class="form-check form-check-inline me-2">
+                                                    <input class="form-check-input recurring-day-chk" type="checkbox" value="Wednesday" id="recDayWed">
+                                                    <label class="form-check-label small fw-semibold" for="recDayWed">Wed</label>
+                                                </div>
+                                                <div class="form-check form-check-inline me-2">
+                                                    <input class="form-check-input recurring-day-chk" type="checkbox" value="Thursday" id="recDayThu">
+                                                    <label class="form-check-label small fw-semibold" for="recDayThu">Thu</label>
+                                                </div>
+                                                <div class="form-check form-check-inline me-2">
+                                                    <input class="form-check-input recurring-day-chk" type="checkbox" value="Friday" id="recDayFri">
+                                                    <label class="form-check-label small fw-semibold" for="recDayFri">Fri</label>
+                                                </div>
+                                                <div class="form-check form-check-inline me-2">
+                                                    <input class="form-check-input recurring-day-chk" type="checkbox" value="Saturday" id="recDaySat">
+                                                    <label class="form-check-label small fw-bold text-primary" for="recDaySat">Sat</label>
+                                                </div>
+                                                <div class="form-check form-check-inline">
+                                                    <input class="form-check-input recurring-day-chk" type="checkbox" value="Sunday" id="recDaySun">
+                                                    <label class="form-check-label small fw-bold text-primary" for="recDaySun">Sun</label>
+                                                </div>
+                                            </div>
+                                            <div class="d-flex flex-wrap gap-1">
+                                                <span class="small text-muted align-self-center me-1" style="font-size: 0.75rem;">Quick select:</span>
+                                                <button type="button" class="btn btn-xs btn-white bg-white border rounded-pill text-dark fw-semibold px-2 py-0" style="font-size: 0.72rem;" onclick="setRecurringDaysPreset('sat_mon')">Sat &amp; Mon</button>
+                                                <button type="button" class="btn btn-xs btn-white bg-white border rounded-pill text-dark fw-semibold px-2 py-0" style="font-size: 0.72rem;" onclick="setRecurringDaysPreset('weekdays')">Weekdays (Mon-Fri)</button>
+                                                <button type="button" class="btn btn-xs btn-white bg-white border rounded-pill text-dark fw-semibold px-2 py-0" style="font-size: 0.72rem;" onclick="setRecurringDaysPreset('weekends')">Weekends (Sat-Sun)</button>
+                                                <button type="button" class="btn btn-xs btn-white bg-white border rounded-pill text-dark fw-semibold px-2 py-0" style="font-size: 0.72rem;" onclick="setRecurringDaysPreset('all')">Everyday</button>
+                                            </div>
+                                        </div>
+
+                                        <!-- Month Day selector (for monthly_date) -->
+                                        <div class="col-md-6" id="recurringMonthDaySection" style="display: none;">
+                                            <label class="form-label small fw-bold mb-1">Day of Every Month <span class="text-danger">*</span></label>
+                                            <div class="input-group input-group-sm">
+                                                <span class="input-group-text"><i class="fa-solid fa-calendar-day text-info"></i></span>
+                                                <input type="number" id="taskRecurringMonthDayInput" class="form-control form-control-sm" min="1" max="31" value="1" placeholder="e.g. 5 or 15" />
+                                                <span class="input-group-text">of every month</span>
+                                            </div>
+                                            <small class="text-muted" style="font-size: 0.75rem;">(e.g., enter 15 for 15th of every month, 1 for 1st)</small>
+                                        </div>
+
+                                        <div class="col-12">
+                                            <small class="text-muted" style="font-size: 0.75rem;">
+                                                <i class="fa-solid fa-circle-info text-info me-1"></i> Recurring tasks will automatically repeat on each matching day across your timetable schedule.
+                                            </small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- Specific Date & Time Scheduling (Optional) -->
                             <div class="col-12 mt-1">
                                 <div class="card border border-primary-subtle bg-light-subtle rounded-3 p-2">
@@ -948,11 +1030,11 @@
                                         </label>
                                     </div>
                                     <div id="taskSpecificTimingFields" class="row g-2 mt-1" style="display: none;">
-                                        <div class="col-md-6">
+                                        <div class="col-md-6" id="taskSpecificDateFieldWrapper">
                                             <label class="form-label small fw-bold mb-1">Specific Date <span class="text-danger">*</span></label>
                                             <input type="date" id="taskSpecificDateInput" class="form-control form-control-sm" />
                                         </div>
-                                        <div class="col-md-6">
+                                        <div class="col-md-6" id="taskSpecificTimeFieldWrapper">
                                             <label class="form-label small fw-bold mb-1">Specific Start Time <span class="text-danger">*</span></label>
                                             <input type="time" id="taskSpecificStartTimeInput" class="form-control form-control-sm" value="09:00" />
                                         </div>

@@ -115,7 +115,7 @@ def cleanup_expired_completed_tasks(expiry_hours=72):
     deleted_count = 0
 
     for t in all_tasks:
-        if t.get("completed"):
+        if t.get("completed") and not t.get("isRecurring"):
             completed_at_str = t.get("completedAt")
             t_id = t.get("_id") or t.get("id")
             filter_q = {"_id": t.get("_id")} if t.get("_id") else {"id": t.get("id")}
@@ -173,6 +173,29 @@ def tasks_api():
         raw_deadline = data.get("deadline")
         deadline_val = raw_deadline.strip() if (isinstance(raw_deadline, str) and raw_deadline.strip()) else None
 
+        # Recurring task properties
+        is_recurring = bool(data.get("isRecurring", False))
+        recurring_type = data.get("recurringType") or (data.get("recurrence") or {}).get("type") or "weekly_days"
+        recurring_days = data.get("recurringDays") or (data.get("recurrence") or {}).get("daysOfWeek") or []
+        if isinstance(recurring_days, str):
+            recurring_days = [x.strip() for x in recurring_days.replace(";", ",").split(",") if x.strip()]
+        recurring_month_day = data.get("recurringMonthDay") or (data.get("recurrence") or {}).get("monthDay")
+        if recurring_month_day is not None and str(recurring_month_day).strip():
+            try:
+                recurring_month_day = int(recurring_month_day)
+            except Exception:
+                recurring_month_day = 1
+        else:
+            recurring_month_day = None
+
+        recurrence = data.get("recurrence") or {
+            "type": recurring_type,
+            "daysOfWeek": recurring_days,
+            "monthDay": recurring_month_day,
+            "startDate": data.get("recurrenceStartDate"),
+            "endDate": data.get("recurrenceEndDate")
+        }
+
         task = {
             "title": data["title"].strip(),
             "description": data.get("description", "").strip(),
@@ -183,8 +206,13 @@ def tasks_api():
             "remainingDuration": rem_dur,
             "allowSplit": bool(data.get("allowSplit", True)),
             "specificTiming": bool(data.get("specificTiming", False)),
-            "specificDate": data.get("specificDate") if bool(data.get("specificTiming")) else None,
+            "specificDate": data.get("specificDate") if (bool(data.get("specificTiming")) and not is_recurring) else (data.get("specificDate") if bool(data.get("specificTiming")) else None),
             "specificStartTime": data.get("specificStartTime") if bool(data.get("specificTiming")) else None,
+            "isRecurring": is_recurring,
+            "recurringType": recurring_type,
+            "recurringDays": recurring_days,
+            "recurringMonthDay": recurring_month_day,
+            "recurrence": recurrence,
             "completed": is_completed,
             "completedAt": datetime.now().isoformat() if is_completed else None,
             "subtasks": subtasks,
@@ -214,7 +242,7 @@ def task_detail_api(task_id):
         data = request.json or {}
         update_fields = {}
         
-        for k in ["title", "description", "category", "priority", "allowSplit", "specificTiming", "specificDate", "specificStartTime"]:
+        for k in ["title", "description", "category", "priority", "allowSplit", "specificTiming", "specificDate", "specificStartTime", "isRecurring", "recurringType", "recurringDays", "recurringMonthDay", "recurrence"]:
             if k in data:
                 update_fields[k] = data[k]
 

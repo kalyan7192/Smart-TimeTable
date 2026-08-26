@@ -1,6 +1,7 @@
 import math
 import copy
 import uuid
+import calendar
 from datetime import datetime, timedelta, date, time
 
 class IntelligentScheduler:
@@ -39,6 +40,120 @@ class IntelligentScheduler:
     def get_day_name(self, date_obj):
         """Returns day name string e.g. 'Monday'."""
         return date_obj.strftime("%A")
+
+    def is_date_matching_recurrence(self, current_date, task):
+        """
+        Determines if a given date (datetime.date or datetime.datetime) matches
+        the task's recurrence rule (e.g. days of week like Saturday/Monday, or day of month like 15th, or daily).
+        """
+        if not task.get("isRecurring"):
+            return False
+
+        if isinstance(current_date, datetime):
+            current_date = current_date.date()
+
+        date_str = current_date.strftime("%Y-%m-%d")
+        day_name = current_date.strftime("%A")  # e.g. "Monday", "Saturday"
+        day_of_month = current_date.day          # 1 to 31
+
+        # Check recurrence start date boundary
+        rec_start = (task.get("recurrence") or {}).get("startDate") or task.get("recurrenceStartDate")
+        if rec_start and str(rec_start).strip():
+            try:
+                start_dt = datetime.strptime(str(rec_start).strip()[:10], "%Y-%m-%d").date()
+                if current_date < start_dt:
+                    return False
+            except Exception:
+                pass
+
+        # Check recurrence end date / deadline boundary
+        rec_end = task.get("deadline") or (task.get("recurrence") or {}).get("endDate") or task.get("recurrenceEndDate")
+        if rec_end and str(rec_end).strip():
+            try:
+                end_dt = datetime.strptime(str(rec_end).strip()[:10], "%Y-%m-%d").date()
+                if current_date > end_dt:
+                    return False
+            except Exception:
+                pass
+
+        rec_type = task.get("recurringType") or (task.get("recurrence") or {}).get("type") or "weekly_days"
+
+        # 1. Daily recurrence
+        if rec_type == "daily":
+            return True
+
+        # 2. Monthly on specific day of month (e.g. 5th, 15th)
+        if rec_type == "monthly_date":
+            target_mday = task.get("recurringMonthDay") or (task.get("recurrence") or {}).get("monthDay")
+            if target_mday is not None:
+                try:
+                    target_mday = int(target_mday)
+                    if day_of_month == target_mday:
+                        return True
+                    # Month-end safety (e.g. target 31 in a 30-day month or Feb)
+                    _, last_day = calendar.monthrange(current_date.year, current_date.month)
+                    if target_mday > last_day and day_of_month == last_day:
+                        return True
+                except Exception:
+                    pass
+            return False
+
+        # 3. Weekly / Specific Days of Week (e.g. Saturday, Monday)
+        rec_days = task.get("recurringDays") or (task.get("recurrence") or {}).get("daysOfWeek") or []
+        if isinstance(rec_days, str):
+            rec_days = [x.strip() for x in rec_days.replace(";", ",").split(",") if x.strip()]
+
+        rec_days_clean = [str(d).strip().lower() for d in rec_days if str(d).strip()]
+        
+        day_aliases = {
+            "mon": "monday", "monday": "monday",
+            "tue": "tuesday", "tues": "tuesday", "tuesday": "tuesday",
+            "wed": "wednesday", "wednesday": "wednesday",
+            "thu": "thursday", "thur": "thursday", "thurs": "thursday", "thursday": "thursday",
+            "fri": "friday", "friday": "friday",
+            "sat": "saturday", "saturday": "saturday",
+            "sun": "sunday", "sunday": "sunday",
+            "weekdays": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+            "weekends": ["saturday", "sunday"],
+            "everyday": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+            "all": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+            "daily": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+        }
+
+        matched_days = set()
+        for d in rec_days_clean:
+            if d in day_aliases:
+                val = day_aliases[d]
+                if isinstance(val, list):
+                    matched_days.update(val)
+                else:
+                    matched_days.add(val)
+
+        return day_name.lower() in matched_days
+
+    def _get_recurrence_label(self, task):
+        """Generates a human-friendly recurrence label e.g. 'Every Sat, Mon' or 'Every month on 15th'."""
+        rec_type = task.get("recurringType") or (task.get("recurrence") or {}).get("type") or "weekly_days"
+        if rec_type == "daily":
+            return "Daily (Everyday)"
+        if rec_type == "monthly_date":
+            m_day = task.get("recurringMonthDay") or (task.get("recurrence") or {}).get("monthDay") or 1
+            try:
+                m_int = int(m_day)
+                suffix = "th" if 11 <= m_int <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(m_int % 10, "th")
+                return f"Every month on {m_int}{suffix}"
+            except Exception:
+                return f"Monthly on day {m_day}"
+        rec_days = task.get("recurringDays") or (task.get("recurrence") or {}).get("daysOfWeek") or []
+        if isinstance(rec_days, str):
+            rec_days = [x.strip() for x in rec_days.replace(";", ",").split(",") if x.strip()]
+        if not rec_days:
+            return "Weekly Recurring"
+        short_days = []
+        for d in rec_days:
+            clean = str(d).strip().capitalize()
+            short_days.append(clean[:3])
+        return f"Every {', '.join(short_days)}"
 
     def build_free_gaps(self, start_date_str, num_days, availability_list, fixed_events,
                         holiday_map=None, weekly_off_days=None, date_overrides=None):
@@ -298,9 +413,15 @@ class IntelligentScheduler:
             else:
                 total_remaining_mins += int(t.get("remainingDuration") or t.get("estimatedDuration", 60))
 
-        days_needed = max(int(num_days), int(total_remaining_mins / 200) + 3) if total_remaining_mins > 0 else int(num_days)
-        actual_days = min(max(days_needed, 14), 60)
+        has_recurring = any(t.get("isRecurring") for t in incomplete_tasks)
+        base_days = max(int(num_days), 14)
+        if has_recurring:
+            has_monthly = any(t.get("isRecurring") and (t.get("recurringType") == "monthly_date" or (t.get("recurrence") or {}).get("type") == "monthly_date") for t in incomplete_tasks)
+            if has_monthly:
+                base_days = max(base_days, 30)
 
+        days_needed = max(base_days, int(total_remaining_mins / 200) + 3) if total_remaining_mins > 0 else base_days
+        actual_days = min(max(days_needed, base_days), 60)
 
         # Extend actual_days if any pinned task has a specific date further out
         for t in incomplete_tasks:
@@ -328,17 +449,140 @@ class IntelligentScheduler:
         daily_available = {d: sum(g["duration"] for g in daily_gaps[d]) for d in daily_gaps.keys()}
         task_last_scheduled_end = {}
 
-        # ── SEPARATE PINNED (SPECIFIC TIMING) TASKS VS REGULAR TASKS ──
-        pinned_tasks = []
-        regular_tasks = []
-        for t in incomplete_tasks:
-            if t.get("specificTiming") and t.get("specificDate") and t.get("specificStartTime"):
-                pinned_tasks.append(t)
-            else:
-                regular_tasks.append(t)
+        # ── PARTITION INCOMPLETE TASKS ───────────────────────────────
+        # 1. Pinned Recurring: isRecurring=True, specificTiming=True, specificStartTime
+        # 2. Pinned One-off: not isRecurring, specificTiming=True, specificDate, specificStartTime
+        # 3. Flexible Recurring: isRecurring=True, not pinned
+        # 4. Flexible Regular: not isRecurring, not pinned
+        pinned_recurring = []
+        pinned_one_off = []
+        flexible_recurring = []
+        flexible_regular = []
 
-        # ── STEP 1: SCHEDULE ALL PINNED TASKS AT THEIR EXACT SLOTS ────
-        for t in pinned_tasks:
+        for t in incomplete_tasks:
+            is_rec = bool(t.get("isRecurring"))
+            has_spec_timing = bool(t.get("specificTiming"))
+            has_spec_start = bool(t.get("specificStartTime"))
+            has_spec_date = bool(t.get("specificDate"))
+
+            if is_rec:
+                if has_spec_timing and has_spec_start:
+                    pinned_recurring.append(t)
+                else:
+                    flexible_recurring.append(t)
+            else:
+                if has_spec_timing and has_spec_date and has_spec_start:
+                    pinned_one_off.append(t)
+                else:
+                    flexible_regular.append(t)
+
+        # ── STEP 1: SCHEDULE PINNED RECURRING TASKS ──────────────────
+        for t in pinned_recurring:
+            t_id = str(t.get("_id", t.get("id", "")))
+            t_title = t.get("title", "")
+            t_cat = t.get("category", "General")
+            t_prio = t.get("priority", "medium")
+            p_start_str = t.get("specificStartTime")
+            subtasks = t.get("subtasks", [])
+            rec_type = t.get("recurringType") or (t.get("recurrence") or {}).get("type") or "weekly_days"
+            rec_label = self._get_recurrence_label(t)
+
+            for d_str in daily_gaps.keys():
+                d_obj = datetime.strptime(d_str, "%Y-%m-%d").date()
+                if not self.is_date_matching_recurrence(d_obj, t):
+                    continue
+
+                try:
+                    p_start_time = self._parse_time(p_start_str)
+                    cur_slot_start = datetime.combine(d_obj, p_start_time)
+                except Exception:
+                    continue
+
+                pinned_span_start = cur_slot_start
+                if subtasks and len(subtasks) > 0:
+                    subtasks_sorted = sorted(subtasks, key=lambda s: s.get("order", 1))
+                    for s in subtasks_sorted:
+                        if not s.get("completed", False):
+                            s_dur = int(s.get("duration", 30))
+                            s_end = cur_slot_start + timedelta(minutes=s_dur)
+                            scheduled_entries.append({
+                                "id": f"sched_{len(scheduled_entries)+1}",
+                                "taskId": t_id,
+                                "taskTitle": t_title,
+                                "subtaskId": s.get("id") or s.get("title"),
+                                "title": f"{t_title} - {s.get('title')}",
+                                "subtaskTitle": s.get("title"),
+                                "date": d_str,
+                                "startTime": cur_slot_start.strftime("%H:%M"),
+                                "endTime": s_end.strftime("%H:%M"),
+                                "duration": s_dur,
+                                "category": t_cat,
+                                "priority": t_prio,
+                                "deadline": None,
+                                "isPinned": True,
+                                "specificTiming": True,
+                                "isRecurring": True,
+                                "recurringType": rec_type,
+                                "recurrenceLabel": rec_label
+                            })
+                            cur_slot_start = s_end
+                            daily_workload[d_str] = daily_workload.get(d_str, 0) + s_dur
+                else:
+                    rem_dur = int(t.get("remainingDuration") or t.get("estimatedDuration", 60))
+                    s_end = cur_slot_start + timedelta(minutes=rem_dur)
+                    scheduled_entries.append({
+                        "id": f"sched_{len(scheduled_entries)+1}",
+                        "taskId": t_id,
+                        "taskTitle": t_title,
+                        "subtaskId": None,
+                        "title": t_title,
+                        "subtaskTitle": None,
+                        "date": d_str,
+                        "startTime": cur_slot_start.strftime("%H:%M"),
+                        "endTime": s_end.strftime("%H:%M"),
+                        "duration": rem_dur,
+                        "category": t_cat,
+                        "priority": t_prio,
+                        "deadline": None,
+                        "isPinned": True,
+                        "specificTiming": True,
+                        "isRecurring": True,
+                        "recurringType": rec_type,
+                        "recurrenceLabel": rec_label
+                    })
+                    cur_slot_start = s_end
+                    daily_workload[d_str] = daily_workload.get(d_str, 0) + rem_dur
+
+                pinned_span_end = cur_slot_start
+                task_last_scheduled_end[f"{t_id}_{d_str}"] = cur_slot_start
+
+                # Carve out occupied interval from daily_gaps[d_str]
+                if d_str in daily_gaps:
+                    new_gaps = []
+                    for gap in daily_gaps[d_str]:
+                        if pinned_span_end <= gap["start"] or pinned_span_start >= gap["end"]:
+                            new_gaps.append(gap)
+                        else:
+                            if gap["start"] < pinned_span_start:
+                                dur_before = int((pinned_span_start - gap["start"]).total_seconds() / 60)
+                                if dur_before >= 15:
+                                    new_gaps.append({
+                                        "start": gap["start"],
+                                        "end": pinned_span_start,
+                                        "duration": dur_before
+                                    })
+                            if pinned_span_end < gap["end"]:
+                                dur_after = int((gap["end"] - pinned_span_end).total_seconds() / 60)
+                                if dur_after >= 15:
+                                    new_gaps.append({
+                                        "start": pinned_span_end,
+                                        "end": gap["end"],
+                                        "duration": dur_after
+                                    })
+                    daily_gaps[d_str] = new_gaps
+
+        # ── STEP 2: SCHEDULE PINNED ONE-OFF TASKS ─────────────────────
+        for t in pinned_one_off:
             t_id = str(t.get("_id", t.get("id", "")))
             t_title = t.get("title", "")
             t_cat = t.get("category", "General")
@@ -352,12 +596,12 @@ class IntelligentScheduler:
                 p_start_time = self._parse_time(p_start_str)
                 p_start_dt = datetime.combine(p_date_obj, p_start_time)
             except Exception:
-                # If date/time invalid, fallback to regular tasks
-                regular_tasks.append(t)
+                flexible_regular.append(t)
                 continue
 
             subtasks = t.get("subtasks", [])
             cur_slot_start = p_start_dt
+            pinned_span_start = p_start_dt
 
             if subtasks and len(subtasks) > 0:
                 subtasks_sorted = sorted(subtasks, key=lambda s: s.get("order", 1))
@@ -380,7 +624,8 @@ class IntelligentScheduler:
                             "priority": t_prio,
                             "deadline": t_deadline.strftime("%Y-%m-%d") if t_deadline else None,
                             "isPinned": True,
-                            "specificTiming": True
+                            "specificTiming": True,
+                            "isRecurring": False
                         })
                         cur_slot_start = s_end
                         daily_workload[p_date] = daily_workload.get(p_date, 0) + s_dur
@@ -402,23 +647,21 @@ class IntelligentScheduler:
                     "priority": t_prio,
                     "deadline": t_deadline.strftime("%Y-%m-%d") if t_deadline else None,
                     "isPinned": True,
-                    "specificTiming": True
+                    "specificTiming": True,
+                    "isRecurring": False
                 })
                 cur_slot_start = s_end
                 daily_workload[p_date] = daily_workload.get(p_date, 0) + rem_dur
 
             task_last_scheduled_end[t_id] = cur_slot_start
-            pinned_span_start = p_start_dt
             pinned_span_end = cur_slot_start
 
-            # Carve out occupied interval from daily_gaps[p_date] so no other task overlaps
             if p_date in daily_gaps:
                 new_gaps = []
                 for gap in daily_gaps[p_date]:
                     if pinned_span_end <= gap["start"] or pinned_span_start >= gap["end"]:
                         new_gaps.append(gap)
                     else:
-                        # Split gap before pinned span
                         if gap["start"] < pinned_span_start:
                             dur_before = int((pinned_span_start - gap["start"]).total_seconds() / 60)
                             if dur_before >= 15:
@@ -427,7 +670,6 @@ class IntelligentScheduler:
                                     "end": pinned_span_start,
                                     "duration": dur_before
                                 })
-                        # Split gap after pinned span
                         if pinned_span_end < gap["end"]:
                             dur_after = int((gap["end"] - pinned_span_end).total_seconds() / 60)
                             if dur_after >= 15:
@@ -438,9 +680,171 @@ class IntelligentScheduler:
                                 })
                 daily_gaps[p_date] = new_gaps
 
-        # ── STEP 2: SORT & SCHEDULE ALL REGULAR / FLEXIBLE TASKS ───────
+        # ── STEP 3: SCHEDULE FLEXIBLE RECURRING TASKS ────────────────
+        recurring_units = []
+        for t in flexible_recurring:
+            t_id = str(t.get("_id", t.get("id", "")))
+            t_title = t.get("title", "")
+            t_cat = t.get("category", "General")
+            t_prio = (t.get("priority") or "medium").lower()
+            prio_rank = 0 if t_prio == "high" else (1 if t_prio == "medium" else 2)
+            subtasks = t.get("subtasks", [])
+            rec_type = t.get("recurringType") or (t.get("recurrence") or {}).get("type") or "weekly_days"
+            rec_label = self._get_recurrence_label(t)
+
+            for d_str in daily_gaps.keys():
+                d_obj = datetime.strptime(d_str, "%Y-%m-%d").date()
+                if not self.is_date_matching_recurrence(d_obj, t):
+                    continue
+
+                if subtasks and len(subtasks) > 0:
+                    subtasks_sorted = sorted(subtasks, key=lambda s: s.get("order", 1))
+                    for s in subtasks_sorted:
+                        if not s.get("completed", False):
+                            recurring_units.append({
+                                "taskId": t_id,
+                                "taskTitle": t_title,
+                                "subtaskId": s.get("id") or s.get("title"),
+                                "title": f"{t_title} - {s.get('title')}",
+                                "subtaskTitle": s.get("title"),
+                                "duration": int(s.get("duration", 30)),
+                                "category": t_cat,
+                                "priority": t_prio,
+                                "prioRank": prio_rank,
+                                "targetDate": d_str,
+                                "parentTask": t,
+                                "recType": rec_type,
+                                "recLabel": rec_label
+                            })
+                else:
+                    dur = int(t.get("estimatedDuration", 60))
+                    recurring_units.append({
+                        "taskId": t_id,
+                        "taskTitle": t_title,
+                        "subtaskId": None,
+                        "title": t_title,
+                        "subtaskTitle": None,
+                        "duration": dur,
+                        "category": t_cat,
+                        "priority": t_prio,
+                        "prioRank": prio_rank,
+                        "targetDate": d_str,
+                        "parentTask": t,
+                        "recType": rec_type,
+                        "recLabel": rec_label
+                    })
+
+        # Sort recurring units: High priority first, then chronological
+        recurring_units.sort(key=lambda u: (u["prioRank"], u["targetDate"]))
+
+        for unit in recurring_units:
+            t_id = unit["taskId"]
+            d_str = unit["targetDate"]
+            rem_needed = unit["duration"]
+            gaps = daily_gaps.get(d_str, [])
+            allow_split = unit.get("parentTask", {}).get("allowSplit", True)
+            min_allowed_time = task_last_scheduled_end.get(f"{t_id}_{d_str}", datetime.min)
+
+            if allow_split:
+                g_idx = 0
+                while g_idx < len(gaps) and rem_needed > 0:
+                    gap = gaps[g_idx]
+                    effective_start = max(gap["start"], min_allowed_time)
+                    avail_dur = int((gap["end"] - effective_start).total_seconds() / 60)
+
+                    if avail_dur >= 15:
+                        chunk_dur = min(rem_needed, avail_dur)
+                        sched_start = effective_start
+                        sched_end = sched_start + timedelta(minutes=chunk_dur)
+
+                        is_part = chunk_dur < unit["duration"]
+                        unit_title = f"{unit['title']} (Part)" if is_part else unit["title"]
+
+                        scheduled_entries.append({
+                            "id": f"sched_{len(scheduled_entries)+1}",
+                            "taskId": unit["taskId"],
+                            "taskTitle": unit["taskTitle"],
+                            "subtaskId": unit["subtaskId"],
+                            "title": unit_title,
+                            "subtaskTitle": unit["subtaskTitle"],
+                            "date": d_str,
+                            "startTime": sched_start.strftime("%H:%M"),
+                            "endTime": sched_end.strftime("%H:%M"),
+                            "duration": chunk_dur,
+                            "category": unit["category"],
+                            "priority": unit["priority"],
+                            "deadline": None,
+                            "isPinned": False,
+                            "specificTiming": False,
+                            "isRecurring": True,
+                            "recurringType": unit["recType"],
+                            "recurrenceLabel": unit["recLabel"]
+                        })
+
+                        task_last_scheduled_end[f"{t_id}_{d_str}"] = sched_end
+                        min_allowed_time = sched_end
+                        daily_workload[d_str] = daily_workload.get(d_str, 0) + chunk_dur
+                        rem_needed -= chunk_dur
+
+                        if sched_end < gap["end"]:
+                            gap["start"] = sched_end
+                            gap["duration"] = int((gap["end"] - sched_end).total_seconds() / 60)
+                            g_idx += 1
+                        else:
+                            gaps.pop(g_idx)
+                    else:
+                        g_idx += 1
+            else:
+                for gap_idx, gap in enumerate(gaps):
+                    effective_start = max(gap["start"], min_allowed_time)
+                    available_gap_dur = int((gap["end"] - effective_start).total_seconds() / 60)
+
+                    if available_gap_dur >= rem_needed:
+                        sched_start = effective_start
+                        sched_end = sched_start + timedelta(minutes=rem_needed)
+
+                        scheduled_entries.append({
+                            "id": f"sched_{len(scheduled_entries)+1}",
+                            "taskId": unit["taskId"],
+                            "taskTitle": unit["taskTitle"],
+                            "subtaskId": unit["subtaskId"],
+                            "title": unit["title"],
+                            "subtaskTitle": unit["subtaskTitle"],
+                            "date": d_str,
+                            "startTime": sched_start.strftime("%H:%M"),
+                            "endTime": sched_end.strftime("%H:%M"),
+                            "duration": rem_needed,
+                            "category": unit["category"],
+                            "priority": unit["priority"],
+                            "deadline": None,
+                            "isPinned": False,
+                            "specificTiming": False,
+                            "isRecurring": True,
+                            "recurringType": unit["recType"],
+                            "recurrenceLabel": unit["recLabel"]
+                        })
+
+                        task_last_scheduled_end[f"{t_id}_{d_str}"] = sched_end
+                        min_allowed_time = sched_end
+                        daily_workload[d_str] = daily_workload.get(d_str, 0) + rem_needed
+                        rem_needed = 0
+
+                        if sched_end < gap["end"]:
+                            gap["start"] = sched_end
+                            gap["duration"] = int((gap["end"] - sched_end).total_seconds() / 60)
+                        else:
+                            gaps.pop(gap_idx)
+                        break
+
+            if rem_needed > 0:
+                unscheduled_tasks.append({
+                    "title": f"{unit['title']} ({d_str})",
+                    "duration": rem_needed,
+                    "reason": f"Insufficient available hours on {d_str} for recurring task."
+                })
+
+        # ── STEP 4: SCHEDULE FLEXIBLE REGULAR ONE-OFF TASKS ──────────
         # Strict Priority Hierarchy: High (0) -> Medium (1) -> Low (2)
-        # Within each level: tasks WITH deadline first (ordered by earliest deadline), then tasks WITHOUT deadline
         def task_sort_key(t):
             prio = (t.get("priority") or "medium").lower()
             prio_rank = 0 if prio == "high" else (1 if prio == "medium" else 2)
@@ -454,13 +858,13 @@ class IntelligentScheduler:
             created_at = t.get("createdAt") or ""
             return (prio_rank, has_deadline_flag, deadline_sort, created_at)
 
-        for t in regular_tasks:
+        for t in flexible_regular:
             t["urgency_score"] = self.calculate_urgency_score(t, current_time)
 
-        regular_tasks.sort(key=task_sort_key)
+        flexible_regular.sort(key=task_sort_key)
 
         schedulable_units = []
-        for t in regular_tasks:
+        for t in flexible_regular:
             t_id = str(t.get("_id", t.get("id", "")))
             t_title = t.get("title", "")
             t_cat = t.get("category", "General")
@@ -501,7 +905,7 @@ class IntelligentScheduler:
                     "parentTask": t
                 })
 
-        for t in regular_tasks:
+        for t in flexible_regular:
             t_deadline = self._parse_datetime(t.get("deadline"))
             t_id_str = str(t.get("_id", t.get("id", "")))
             if t_deadline is None:
@@ -553,7 +957,8 @@ class IntelligentScheduler:
                                 "priority": unit["priority"],
                                 "deadline": unit["deadline"].strftime("%Y-%m-%d") if unit["deadline"] else None,
                                 "isPinned": False,
-                                "specificTiming": False
+                                "specificTiming": False,
+                                "isRecurring": False
                             })
 
                             task_last_scheduled_end[t_id] = sched_end
@@ -596,7 +1001,8 @@ class IntelligentScheduler:
                                 "priority": unit["priority"],
                                 "deadline": unit["deadline"].strftime("%Y-%m-%d") if unit["deadline"] else None,
                                 "isPinned": False,
-                                "specificTiming": False
+                                "specificTiming": False,
+                                "isRecurring": False
                             })
 
                             task_last_scheduled_end[t_id] = sched_end

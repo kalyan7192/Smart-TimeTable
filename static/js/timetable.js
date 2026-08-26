@@ -428,7 +428,7 @@ function renderMatrixTimetable() {
                              onclick="openTaskDetailModal('${t.taskId || t.id || t._id}', ${JSON.stringify(t).replace(/"/g, '&quot;')})"
                              title="${t.title} (${t.startTime} – ${t.endTime})">
                             <span class="cell-time-label">${t.startTime} – ${t.endTime}</span>
-                            <span class="cell-title-text">${t.isPinned || t.specificTiming ? '<i class="fa-solid fa-thumbtack text-warning me-1" title="Pinned to exact time"></i>' : ''}${t.title}</span>
+                            <span class="cell-title-text">${t.isRecurring ? '<i class="fa-solid fa-arrows-rotate text-info me-1" title="Recurring Task"></i>' : ''}${t.isPinned || t.specificTiming ? '<i class="fa-solid fa-thumbtack text-warning me-1" title="Pinned to exact time"></i>' : ''}${t.title}</span>
                             <span class="cell-prio-badge bg-${t.priority === 'high' ? 'danger text-white' : t.priority === 'medium' ? 'warning text-dark' : 'success text-white'}">${t.priority}</span>
                         </div>
                     </td>`;
@@ -628,7 +628,7 @@ function renderTimetableGrid() {
                          onclick="openTaskDetailModal('${matchingTask.taskId}', ${JSON.stringify(matchingTask).replace(/"/g, '&quot;')})">
                         <div>
                             <i class="fa-solid fa-grip-vertical me-2 text-muted"></i>
-                            <strong>${matchingTask.isPinned || matchingTask.specificTiming ? '<i class="fa-solid fa-thumbtack text-warning me-1" title="Pinned to exact time"></i>' : ''}${matchingTask.title}</strong>
+                            <strong>${matchingTask.isRecurring ? '<i class="fa-solid fa-arrows-rotate text-info me-1" title="Recurring Task"></i>' : ''}${matchingTask.isPinned || matchingTask.specificTiming ? '<i class="fa-solid fa-thumbtack text-warning me-1" title="Pinned to exact time"></i>' : ''}${matchingTask.title}</strong>
                             <span class="badge bg-${matchingTask.priority === 'high' ? 'danger' : matchingTask.priority === 'medium' ? 'warning text-dark' : 'success'} ms-2">
                                 ${matchingTask.priority}
                             </span>

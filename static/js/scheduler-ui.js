@@ -157,7 +157,6 @@ async function submitReschedule() {
             const modalEl = document.getElementById('rescheduleModal');
             closeModal(modalEl.id);
             await loadAllData();
-            switchToTab('timetable');
         }
     } catch (err) {
         showToast("Error submitting reschedule", "danger");

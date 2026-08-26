@@ -86,5 +86,67 @@ class TestSchedulerEngine(unittest.TestCase):
         # Verify original tasks list length unchanged
         self.assertEqual(len(tasks), 1)
 
+    def test_weekly_recurring_tasks_sat_mon(self):
+        """Test recurring tasks on Saturday and Monday."""
+        availability = [
+            {"day": "Working Day", "slots": [{"start": "08:00", "end": "12:00"}, {"start": "14:00", "end": "18:00"}]},
+            {"day": "Holiday", "slots": [{"start": "09:00", "end": "13:00"}, {"start": "15:00", "end": "18:00"}]}
+        ]
+        tasks = [
+            {
+                "id": "rec_sat_mon",
+                "title": "Weekend & Monday Review",
+                "isRecurring": True,
+                "recurringType": "weekly_days",
+                "recurringDays": ["Saturday", "Monday"],
+                "estimatedDuration": 60,
+                "priority": "high",
+                "allowSplit": True
+            }
+        ]
+        result = self.scheduler.generate(tasks, [], availability, "2026-08-24", 14)
+        sched = result["timetable"]
+        rec_items = [s for s in sched if s.get("taskId") == "rec_sat_mon"]
+        self.assertGreater(len(rec_items), 0)
+        
+        # Check all dates are Saturday or Monday
+        from datetime import datetime
+        for item in rec_items:
+            dt = datetime.strptime(item["date"], "%Y-%m-%d")
+            day_name = dt.strftime("%A")
+            self.assertIn(day_name, ["Saturday", "Monday"])
+            self.assertTrue(item.get("isRecurring"))
+            self.assertEqual(item.get("recurringType"), "weekly_days")
+
+    def test_monthly_recurring_tasks_by_date(self):
+        """Test recurring tasks on a specific date of every month (e.g. 5th and 15th)."""
+        availability = [
+            {"day": "Working Day", "slots": [{"start": "09:00", "end": "17:00"}]},
+            {"day": "Holiday", "slots": [{"start": "10:00", "end": "16:00"}]}
+        ]
+        tasks = [
+            {
+                "id": "rec_month_15",
+                "title": "Monthly Audit",
+                "isRecurring": True,
+                "recurringType": "monthly_date",
+                "recurringMonthDay": 15,
+                "estimatedDuration": 90,
+                "priority": "high",
+                "specificTiming": True,
+                "specificStartTime": "10:00"
+            }
+        ]
+        result = self.scheduler.generate(tasks, [], availability, "2026-08-01", 30)
+        sched = result["timetable"]
+        rec_items = [s for s in sched if s.get("taskId") == "rec_month_15"]
+        self.assertGreater(len(rec_items), 0)
+        for item in rec_items:
+            self.assertEqual(item["date"], "2026-08-15")
+            self.assertEqual(item["startTime"], "10:00")
+            self.assertEqual(item["endTime"], "11:30")
+            self.assertTrue(item.get("isPinned"))
+            self.assertTrue(item.get("isRecurring"))
+
 if __name__ == '__main__':
     unittest.main()
